@@ -140,7 +140,10 @@ final class LimitsTouchBar: NSObject, NSTouchBarDelegate {
         // The cross on the left hides the bar without telling us.
         visibility = bar.observe(\.isVisible, options: [.old, .new]) { [weak self] bar, change in
             guard change.oldValue == true, change.newValue == false else { return }
-            DispatchQueue.main.async { if self?.bar === bar { self?.close() } }
+            // It also blinks when the app in front changes, only a lasting change counts.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                if self?.bar === bar, !bar.isVisible { self?.close() }
+            }
         }
         load()
         timer?.invalidate()
