@@ -2,7 +2,8 @@ import AppKit
 import ServiceManagement
 
 enum Page: Int, CaseIterable {
-    case overview, files, music, cpu, gpu, memory, disk, network, battery, sensors, bluetooth, clock, phone, settings
+    case overview, files, music, cpu, gpu, memory, disk, network, battery, sensors, bluetooth,
+        clock, phone, settings
 
     var key: String { String(describing: self) }
     /// The overview and the settings always stay, there would be no way back otherwise.
@@ -108,13 +109,16 @@ final class CPUPage: PageView {
         var rows = [
             Row("Программы", Format.percent(s.cpuUser), Theme.blue),
             Row("Система", Format.percent(s.cpuSystem), Theme.red),
-            Row("Средняя нагрузка", s.load.map { String(format: "%.2f", $0) }.joined(separator: "  ")),
+            Row(
+                "Средняя нагрузка",
+                s.load.map { String(format: "%.2f", $0) }.joined(separator: "  ")),
         ]
         if let t = s.cpuTemperature { rows.append(Row("Температура", "\(Int(t.rounded()))°")) }
         let f = m.details.frequency
         if let p = f.p { rows.append(Row("Частота P-ядер", String(format: "%.2f ГГц", p / 1000))) }
         if let e = f.e { rows.append(Row("Частота E-ядер", String(format: "%.2f ГГц", e / 1000))) }
-        rows.append(Row("Мак включён", Format.minutes(Int(-CPUInfo.booted.timeIntervalSinceNow / 60))))
+        rows.append(
+            Row("Мак включён", Format.minutes(Int(-CPUInfo.booted.timeIntervalSinceNow / 60))))
         table.rows = rows
         processes.update(m.details.processes[.cpu])
     }
@@ -477,7 +481,8 @@ final class MonthView: Canvas {
                 ).fill()
             }
             let color: NSColor =
-                day == current ? .white : cell % 7 >= 5 ? Theme.orange : .white.withAlphaComponent(0.85)
+                day == current
+                ? .white : cell % 7 >= 5 ? Theme.orange : .white.withAlphaComponent(0.85)
             Kit.text("\(day)", rect.offsetBy(dx: 0, dy: 3), 12, .medium, color, .center)
         }
     }
@@ -491,7 +496,8 @@ final class PhonePage: PageView {
             + "Ссылку не публикуй: по ней видны показатели мака. Если выключить, она перестанет работать.",
         size: 11, color: Theme.secondary)
     private lazy var toggle = Chips(
-        [("remote", "Показывать мак на телефоне")], columns: 1, isOn: { _ in Prefs.remoteKey != nil }
+        [("remote", "Показывать мак на телефоне")], columns: 1,
+        isOn: { _ in Prefs.remoteKey != nil }
     ) { [weak self] _ in
         RemoteServer.shared.setEnabled(Prefs.remoteKey == nil)
         self?.refresh()
@@ -585,7 +591,7 @@ final class SettingsPage: PageView {
         page.section("Touch Bar")
         page.add(
             Chips(
-                [("touchBar", "Кнопка лимитов Claude")], columns: 1,
+                [("touchBar", "Лимиты Claude")], columns: 1,
                 isOn: { _ in Prefs.touchBar }
             ) { _ in Prefs.touchBar.toggle() })
     }
@@ -633,7 +639,11 @@ final class SettingsPage: PageView {
     private func toggleLogin() {
         let service = SMAppService.mainApp
         do {
-            if service.status == .enabled { try service.unregister() } else { try service.register() }
+            if service.status == .enabled {
+                try service.unregister()
+            } else {
+                try service.register()
+            }
             loginNote.isHidden = true
         } catch {
             loginNote.stringValue = "Не вышло: \(error.localizedDescription)"

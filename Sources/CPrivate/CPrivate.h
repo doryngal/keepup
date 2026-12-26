@@ -51,12 +51,5 @@ typedef struct IONVMeSMARTInterface {
 @interface NSTouchBar (KeepUpPrivate)
 + (void)presentSystemModalTouchBar:(NSTouchBar *)bar systemTrayItemIdentifier:(NSTouchBarItemIdentifier)identifier;
 + (void)dismissSystemModalTouchBar:(NSTouchBar *)bar;
-+ (void)minimizeSystemModalTouchBar:(NSTouchBar *)bar;
-@end
-
-// A button next to brightness and volume.
-@interface NSTouchBarItem (KeepUpPrivate)
-+ (void)addSystemTrayItem:(NSTouchBarItem *)item;
-+ (void)removeSystemTrayItem:(NSTouchBarItem *)item;
 @end
 #endif

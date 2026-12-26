@@ -63,29 +63,25 @@ struct ClaudeAccount {
     }
 }
 
-/// A button in the Control Strip that opens and closes the limits, whatever app is in front.
-/// Main thread only.
+/// Shows the limits in the Touch Bar while Orca is in front. Main thread only.
 final class LimitsTouchBar: NSObject, NSTouchBarDelegate {
-    private static let button = NSTouchBarItem.Identifier("dev.daryn.keepup.limits.button")
+    private static let orca = "com.stablyai.orca"
     private static let item = NSTouchBarItem.Identifier("dev.daryn.keepup.limits")
-    private static let framework = dlopen(
-        "/System/Library/PrivateFrameworks/DFRFoundation.framework/DFRFoundation", RTLD_NOW)
 
     static let isAvailable: Bool = {
         typealias ScreenSize = @convention(c) () -> CGSize
-        guard ClaudeAccount.omp != nil, let framework,
+        guard ClaudeAccount.omp != nil,
+            let framework = dlopen(
+                "/System/Library/PrivateFrameworks/DFRFoundation.framework/DFRFoundation", RTLD_NOW),
             let symbol = dlsym(framework, "DFRGetScreenSize"),
             NSTouchBar.responds(
-                to: #selector(NSTouchBar.presentSystemModalTouchBar(_:systemTrayItemIdentifier:))),
-            NSTouchBarItem.responds(to: #selector(NSTouchBarItem.addSystemTrayItem(_:)))
+                to: #selector(NSTouchBar.presentSystemModalTouchBar(_:systemTrayItemIdentifier:)))
         else { return false }
         return unsafeBitCast(symbol, to: ScreenSize.self)().width > 0
     }()
 
     private let view = LimitsView()
-    private var tray: NSCustomTouchBarItem?
-    private(set) var bar: NSTouchBar?
-    private var visibility: NSKeyValueObservation?
+    private var bar: NSTouchBar?
     private var isLoading = false
     private var loaded = Date.distantPast
     private var timer: Timer?
@@ -94,41 +90,21 @@ final class LimitsTouchBar: NSObject, NSTouchBarDelegate {
     func start() {
         guard LimitsTouchBar.isAvailable else { return }
         updates = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .merge(
+                with: NSWorkspace.shared.notificationCenter
+                    .publisher(for: NSWorkspace.didActivateApplicationNotification)
+            )
             .map { _ in }.prepend(()).receive(on: RunLoop.main)
-            .sink { [weak self] in self?.updateButton() }
+            .sink { [weak self] in self?.followOrca() }
     }
 
-    private func updateButton() {
-        guard Prefs.touchBar != (tray != nil) else { return }
-        if let tray {
-            close()
-            setPresence(false)
-            NSTouchBarItem.removeSystemTrayItem(tray)
-            self.tray = nil
-        } else {
-            let item = NSCustomTouchBarItem(identifier: LimitsTouchBar.button)
-            let image =
-                NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: "Лимиты Claude")
-                ?? NSImage()
-            item.view = NSButton(image: image, target: self, action: #selector(toggle))
-            NSTouchBarItem.addSystemTrayItem(item)
-            tray = item
-            setPresence(true)
-        }
-    }
-
-    private func setPresence(_ on: Bool) {
-        typealias SetPresence = @convention(c) (CFString, Bool) -> Void
-        guard
-            let symbol = dlsym(
-                LimitsTouchBar.framework, "DFRElementSetControlStripPresenceForIdentifier")
-        else { return }
-        unsafeBitCast(symbol, to: SetPresence.self)(
-            LimitsTouchBar.button.rawValue as CFString, on)
-    }
-
-    @objc func toggle() {
-        bar == nil ? open() : close()
+    /// Opens once per visit to Orca, so closing with the cross lasts until the next visit.
+    private func followOrca() {
+        let isFront =
+            Prefs.touchBar
+            && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == LimitsTouchBar.orca
+        guard isFront != (bar != nil) else { return }
+        isFront ? open() : close()
     }
 
     private func open() {
@@ -136,30 +112,19 @@ final class LimitsTouchBar: NSObject, NSTouchBarDelegate {
         bar.delegate = self
         bar.defaultItemIdentifiers = [LimitsTouchBar.item]
         self.bar = bar
-        NSTouchBar.presentSystemModalTouchBar(bar, systemTrayItemIdentifier: LimitsTouchBar.button)
-        // The cross on the left hides the bar without telling us.
-        visibility = bar.observe(\.isVisible, options: [.old, .new]) { [weak self] bar, change in
-            guard change.oldValue == true, change.newValue == false else { return }
-            // It also blinks when the app in front changes, only a lasting change counts.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                if self?.bar === bar, !bar.isVisible { self?.close() }
-            }
-        }
+        NSTouchBar.presentSystemModalTouchBar(bar, systemTrayItemIdentifier: LimitsTouchBar.item)
         load()
-        timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            self?.load()
+            // The cross hides the bar without telling us.
+            if self?.bar?.isVisible == true { self?.load() }
         }
     }
 
     private func close() {
         timer?.invalidate()
         timer = nil
-        visibility = nil
         if let bar { NSTouchBar.dismissSystemModalTouchBar(bar) }
         bar = nil
-        // The system takes the button away when the bar opens and does not bring it back.
-        setPresence(true)
     }
 
     private func load() {
