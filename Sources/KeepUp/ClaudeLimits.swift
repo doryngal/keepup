@@ -63,76 +63,107 @@ struct ClaudeAccount {
     }
 }
 
-/// Shows the limits in the Touch Bar while Orca is in front and omp runs in a terminal.
+/// A button in the Control Strip that opens and closes the limits, whatever app is in front.
 /// Main thread only.
 final class LimitsTouchBar: NSObject, NSTouchBarDelegate {
-    private static let orca = "com.stablyai.orca"
+    private static let button = NSTouchBarItem.Identifier("dev.daryn.keepup.limits.button")
     private static let item = NSTouchBarItem.Identifier("dev.daryn.keepup.limits")
+    private static let framework = dlopen(
+        "/System/Library/PrivateFrameworks/DFRFoundation.framework/DFRFoundation", RTLD_NOW)
 
     static let isAvailable: Bool = {
         typealias ScreenSize = @convention(c) () -> CGSize
-        guard ClaudeAccount.omp != nil,
-            let framework = dlopen(
-                "/System/Library/PrivateFrameworks/DFRFoundation.framework/DFRFoundation", RTLD_NOW),
+        guard ClaudeAccount.omp != nil, let framework,
             let symbol = dlsym(framework, "DFRGetScreenSize"),
             NSTouchBar.responds(
-                to: #selector(NSTouchBar.presentSystemModalTouchBar(_:systemTrayItemIdentifier:)))
+                to: #selector(NSTouchBar.presentSystemModalTouchBar(_:systemTrayItemIdentifier:))),
+            NSTouchBarItem.responds(to: #selector(NSTouchBarItem.addSystemTrayItem(_:)))
         else { return false }
         return unsafeBitCast(symbol, to: ScreenSize.self)().width > 0
     }()
 
     private let view = LimitsView()
-    private var bar: NSTouchBar?
-    private var isWanted = false
+    private var tray: NSCustomTouchBarItem?
+    private(set) var bar: NSTouchBar?
+    private var visibility: NSKeyValueObservation?
     private var isLoading = false
     private var loaded = Date.distantPast
     private var timer: Timer?
-    private var updates = Set<AnyCancellable>()
+    private var updates: AnyCancellable?
 
     func start() {
         guard LimitsTouchBar.isAvailable else { return }
-        NSWorkspace.shared.notificationCenter
-            .publisher(for: NSWorkspace.didActivateApplicationNotification).map { _ in }
-            .merge(
-                with: NotificationCenter.default
-                    .publisher(for: UserDefaults.didChangeNotification).map { _ in }
-            )
-            .prepend(()).receive(on: RunLoop.main)
-            .sink { [weak self] in self?.follow() }
-            .store(in: &updates)
+        updates = NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .map { _ in }.prepend(()).receive(on: RunLoop.main)
+            .sink { [weak self] in self?.updateButton() }
     }
 
-    private func follow() {
-        let isFront =
-            Prefs.touchBar
-            && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == LimitsTouchBar.orca
-        guard isFront != (timer != nil) else { return }
-        timer?.invalidate()
-        timer = nil
-        if isFront {
-            timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-                self?.check()
-            }
-            check()
+    private func updateButton() {
+        guard Prefs.touchBar != (tray != nil) else { return }
+        if let tray {
+            close()
+            setPresence(false)
+            NSTouchBarItem.removeSystemTrayItem(tray)
+            self.tray = nil
         } else {
-            isWanted = false
-            hide()
+            let item = NSCustomTouchBarItem(identifier: LimitsTouchBar.button)
+            let image =
+                NSImage(systemSymbolName: "gauge.medium", accessibilityDescription: "Лимиты Claude")
+                ?? NSImage()
+            item.view = NSButton(image: image, target: self, action: #selector(toggle))
+            NSTouchBarItem.addSystemTrayItem(item)
+            tray = item
+            setPresence(true)
         }
     }
 
-    private func check() {
-        let runs = LimitsTouchBar.isOmpRunning()
-        if runs, Date().timeIntervalSince(loaded) > 60 { load() }
-        guard runs != isWanted else { return }
-        isWanted = runs
-        // Shown once per visit to Orca, so closing it with the cross lasts.
-        runs ? show() : hide()
+    private func setPresence(_ on: Bool) {
+        typealias SetPresence = @convention(c) (CFString, Bool) -> Void
+        guard
+            let symbol = dlsym(
+                LimitsTouchBar.framework, "DFRElementSetControlStripPresenceForIdentifier")
+        else { return }
+        unsafeBitCast(symbol, to: SetPresence.self)(
+            LimitsTouchBar.button.rawValue as CFString, on)
+    }
+
+    @objc func toggle() {
+        bar == nil ? open() : close()
+    }
+
+    private func open() {
+        let bar = NSTouchBar()
+        bar.delegate = self
+        bar.defaultItemIdentifiers = [LimitsTouchBar.item]
+        self.bar = bar
+        NSTouchBar.presentSystemModalTouchBar(bar, systemTrayItemIdentifier: LimitsTouchBar.button)
+        // The cross on the left hides the bar without telling us.
+        visibility = bar.observe(\.isVisible, options: [.old, .new]) { [weak self] bar, change in
+            guard change.oldValue == true, change.newValue == false else { return }
+            DispatchQueue.main.async { if self?.bar === bar { self?.close() } }
+        }
+        load()
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+            self?.load()
+        }
+    }
+
+    private func close() {
+        timer?.invalidate()
+        timer = nil
+        visibility = nil
+        if let bar { NSTouchBar.dismissSystemModalTouchBar(bar) }
+        bar = nil
+        // The system takes the button away when the bar opens and does not bring it back.
+        setPresence(true)
     }
 
     private func load() {
-        guard !isLoading else { return }
+        view.needsDisplay = true  // the time left has changed
+        guard !isLoading, Date().timeIntervalSince(loaded) > 50 else { return }
         isLoading = true
-        DispatchQueue.global(qos: .utility).async { [self] in
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
             let accounts = ClaudeAccount.load()
             DispatchQueue.main.async { [self] in
                 isLoading = false
@@ -143,40 +174,12 @@ final class LimitsTouchBar: NSObject, NSTouchBarDelegate {
         }
     }
 
-    private func show() {
-        let bar = NSTouchBar()
-        bar.delegate = self
-        bar.defaultItemIdentifiers = [LimitsTouchBar.item]
-        self.bar = bar
-        NSTouchBar.presentSystemModalTouchBar(
-            bar, systemTrayItemIdentifier: LimitsTouchBar.item)
-    }
-
-    private func hide() {
-        if let bar { NSTouchBar.dismissSystemModalTouchBar(bar) }
-        bar = nil
-    }
-
     func touchBar(
         _: NSTouchBar, makeItemForIdentifier identifier: NSTouchBarItem.Identifier
     ) -> NSTouchBarItem? {
         let item = NSCustomTouchBarItem(identifier: identifier)
         item.view = view
         return item
-    }
-
-    /// An omp with a terminal; its background workers have none.
-    private static func isOmpRunning() -> Bool {
-        var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
-        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
-        return pids.prefix(Int(max(0, count))).contains { pid in
-            var info = proc_bsdinfo()
-            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-            guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
-                info.e_tdev != UInt32.max
-            else { return false }
-            return withUnsafeBytes(of: info.pbi_comm) { $0.starts(with: Array("omp".utf8) + [0]) }
-        }
     }
 }
 

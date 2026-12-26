@@ -585,7 +585,7 @@ final class SettingsPage: PageView {
         page.section("Touch Bar")
         page.add(
             Chips(
-                [("touchBar", "Лимиты Claude, пока открыта Orca")], columns: 1,
+                [("touchBar", "Кнопка лимитов Claude")], columns: 1,
                 isOn: { _ in Prefs.touchBar }
             ) { _ in Prefs.touchBar.toggle() })
     }

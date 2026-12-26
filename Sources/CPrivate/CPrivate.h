@@ -47,9 +47,16 @@ typedef struct IONVMeSMARTInterface {
 #ifdef __OBJC__
 #import <AppKit/AppKit.h>
 
-// Lets an app that is not in front show its own Touch Bar.
+// Shows a Touch Bar of an app that is not in front.
 @interface NSTouchBar (KeepUpPrivate)
 + (void)presentSystemModalTouchBar:(NSTouchBar *)bar systemTrayItemIdentifier:(NSTouchBarItemIdentifier)identifier;
 + (void)dismissSystemModalTouchBar:(NSTouchBar *)bar;
++ (void)minimizeSystemModalTouchBar:(NSTouchBar *)bar;
+@end
+
+// A button next to brightness and volume.
+@interface NSTouchBarItem (KeepUpPrivate)
++ (void)addSystemTrayItem:(NSTouchBarItem *)item;
++ (void)removeSystemTrayItem:(NSTouchBarItem *)item;
 @end
 #endif
