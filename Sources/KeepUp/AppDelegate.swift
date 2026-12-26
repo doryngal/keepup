@@ -9,6 +9,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let monitor = Monitor()
 
     private var widget: DesktopWidget?
+    private let limits = LimitsTouchBar()
 
     private var showTimer: Timer?
     private var hideTimer: Timer?
@@ -59,6 +60,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         Shelf.shared.notify = { [weak self] in self?.state.notify(title: "KeepUp", body: $0) }
         RemoteServer.shared.monitor = monitor
         RemoteServer.shared.start()
+        limits.start()
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .map { _ in }.prepend(()).receive(on: RunLoop.main)
             .sink { [weak self] in self?.updateWidget() }

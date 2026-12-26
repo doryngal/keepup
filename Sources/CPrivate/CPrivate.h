@@ -43,3 +43,13 @@ typedef struct IONVMeSMARTInterface {
     UInt16 revision;
     IOReturn (*SMARTReadData)(void *interface, struct nvme_smart_log *data);
 } IONVMeSMARTInterface;
+
+#ifdef __OBJC__
+#import <AppKit/AppKit.h>
+
+// Lets an app that is not in front show its own Touch Bar.
+@interface NSTouchBar (KeepUpPrivate)
++ (void)presentSystemModalTouchBar:(NSTouchBar *)bar systemTrayItemIdentifier:(NSTouchBarItemIdentifier)identifier;
++ (void)dismissSystemModalTouchBar:(NSTouchBar *)bar;
+@end
+#endif

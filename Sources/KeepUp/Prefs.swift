@@ -61,6 +61,11 @@ enum Prefs {
         set { store.set(newValue, forKey: "shelf") }
     }
 
+    static var touchBar: Bool {
+        get { store.bool(forKey: "touchBar") }
+        set { store.set(newValue, forKey: "touchBar") }
+    }
+
     static var widget: Bool {
         get { store.bool(forKey: "widget") }
         set { store.set(newValue, forKey: "widget") }

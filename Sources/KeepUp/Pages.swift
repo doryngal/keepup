@@ -581,6 +581,13 @@ final class SettingsPage: PageView {
             Chips(
                 [("widget", "Виджет на рабочем столе")], columns: 1, isOn: { _ in Prefs.widget }
             ) { _ in Prefs.widget.toggle() })
+        guard LimitsTouchBar.isAvailable else { return }
+        page.section("Touch Bar")
+        page.add(
+            Chips(
+                [("touchBar", "Лимиты Claude, пока открыта Orca")], columns: 1,
+                isOn: { _ in Prefs.touchBar }
+            ) { _ in Prefs.touchBar.toggle() })
     }
 
     private func fillMenuBar(_ page: PageView) {
