@@ -17,8 +17,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Network
     private var netTimer: Timer?
-    private var prevBytesIn: UInt64 = 0
-    private var prevBytesOut: UInt64 = 0
+    private var prevCounters: [String: (rx: UInt32, tx: UInt32)] = [:]
 
     // Clipboard
     private var clipTimer: Timer?
@@ -147,31 +146,35 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func updateNetwork() {
-        var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return }
-        var inB: UInt64 = 0
-        var outB: UInt64 = 0
-        var ptr = first
-        repeat {
-            let f = Int32(ptr.pointee.ifa_flags)
-            if f & IFF_LOOPBACK == 0, f & IFF_UP != 0,
-                ptr.pointee.ifa_addr.pointee.sa_family == UInt8(AF_LINK)
-            {
-                let d = unsafeBitCast(ptr.pointee.ifa_data, to: UnsafeMutablePointer<if_data>.self)
-                inB += UInt64(d.pointee.ifi_ibytes)
-                outB += UInt64(d.pointee.ifi_obytes)
-            }
-            if ptr.pointee.ifa_next == nil { break }
-            ptr = ptr.pointee.ifa_next
-        } while true
-        freeifaddrs(ifaddr)
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0 else { return }
+        defer { freeifaddrs(head) }
 
-        if prevBytesIn > 0 {
-            state.netIn = fmt(Double(inB - prevBytesIn) / 2 / 1024)
-            state.netOut = fmt(Double(outB - prevBytesOut) / 2 / 1024)
+        var current: [String: (rx: UInt32, tx: UInt32)] = [:]
+        var rx: UInt64 = 0
+        var tx: UInt64 = 0
+        var next = head
+        while let ptr = next {
+            next = ptr.pointee.ifa_next
+            // Only physical interfaces: VPN traffic would otherwise be counted twice.
+            let name = String(cString: ptr.pointee.ifa_name)
+            guard name.hasPrefix("en"),
+                let addr = ptr.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_LINK),
+                let raw = ptr.pointee.ifa_data
+            else { continue }
+            let data = raw.assumingMemoryBound(to: if_data.self).pointee
+            current[name] = (data.ifi_ibytes, data.ifi_obytes)
+            // Counters are 32-bit: they wrap at 4 GB and reset when an interface restarts.
+            if let prev = prevCounters[name] {
+                if data.ifi_ibytes >= prev.rx { rx += UInt64(data.ifi_ibytes - prev.rx) }
+                if data.ifi_obytes >= prev.tx { tx += UInt64(data.ifi_obytes - prev.tx) }
+            }
         }
-        prevBytesIn = inB
-        prevBytesOut = outB
+        if !prevCounters.isEmpty {
+            state.netIn = fmt(Double(rx) / 2 / 1024)
+            state.netOut = fmt(Double(tx) / 2 / 1024)
+        }
+        prevCounters = current
     }
 
     func fmt(_ kb: Double) -> String {
@@ -184,7 +187,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let pb = NSPasteboard.general
         guard pb.changeCount != clipLastCount else { return }
         clipLastCount = pb.changeCount
-        guard let str = pb.string(forType: .string),
+        // Password managers mark secrets with this type; never keep them.
+        let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+        guard pb.types?.contains(concealed) != true,
+            let str = pb.string(forType: .string),
             !str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
         state.clipHistory.insert(str, at: 0)
@@ -202,7 +208,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         t.launch()
         t.waitUntilExit()
         let out = String(data: p.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        state.isCharging = out.contains("AC Power") || out.contains("charging")
+        state.isCharging = out.contains("AC Power")
         if let r = out.range(of: #"(\d+)%"#, options: .regularExpression),
             let cap = Int(out[r].dropLast())
         {

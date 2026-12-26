@@ -19,6 +19,7 @@ class FloatingPanel: NSPanel {
         level = .statusBar + 1
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         acceptsMouseMovedEvents = true
+        appearance = NSAppearance(named: .darkAqua)
 
         let blur = NSVisualEffectView()
         blur.material = .menu
@@ -46,7 +47,7 @@ class FloatingPanel: NSPanel {
         content.layoutSubtreeIfNeeded()
         let fit = content.fittingSize
         let w: CGFloat = 316
-        let h = fit.height + 32
+        let h = fit.height
         guard let screen = NSScreen.main else { return }
         let x = max(8, min(buttonRect.midX - w / 2, screen.frame.width - w - 8))
         let y = buttonRect.minY - h - 6

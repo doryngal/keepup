@@ -49,7 +49,9 @@ class SleepToggle: NSView {
 // MARK: - HoverButton (rounded button with hover tint)
 
 class HoverButton: NSButton {
-    var normalBg: NSColor = NSColor.white.withAlphaComponent(0.08)
+    var normalBg: NSColor = NSColor.white.withAlphaComponent(0.08) {
+        didSet { layer?.backgroundColor = normalBg.cgColor }
+    }
     var hoverBg: NSColor = NSColor.white.withAlphaComponent(0.16)
     private var tracking: NSTrackingArea?
 
@@ -67,11 +69,17 @@ class HoverButton: NSButton {
     }
 
     private func styleMe() {
+        title = ""
         isBordered = false
         bezelStyle = .regularSquare
         wantsLayer = true
         layer?.cornerRadius = 9
         layer?.backgroundColor = normalBg.cgColor
+    }
+
+    // Rows put labels on top of the button; clicks on them must still reach it.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
     }
 
     override func updateTrackingAreas() {
@@ -105,6 +113,7 @@ func label(
         : NSFont.systemFont(ofSize: size, weight: weight)
     f.textColor = color
     f.lineBreakMode = .byTruncatingTail
+    f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     f.isEditable = false
     f.drawsBackground = false
     return f
@@ -114,7 +123,9 @@ func divider() -> NSView {
     let v = NSView()
     v.wantsLayer = true
     v.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.1).cgColor
-    v.setFrameSize(NSSize(width: 284, height: 1))
+    v.translatesAutoresizingMaskIntoConstraints = false
+    v.widthAnchor.constraint(equalToConstant: 284).isActive = true
+    v.heightAnchor.constraint(equalToConstant: 1).isActive = true
     return v
 }
 
@@ -162,13 +173,15 @@ class PanelContentView: NSStackView {
     // MARK: - Build UI
 
     private func build() {
-        addArrangedSubview(sleepSection())
-        addArrangedSubview(paddedDivider())
-        addArrangedSubview(networkSection())
-        addArrangedSubview(paddedDivider())
-        addArrangedSubview(clipboardSection())
-        addArrangedSubview(paddedDivider())
-        addArrangedSubview(batterySection())
+        widthAnchor.constraint(equalToConstant: 316).isActive = true
+        let sections = [
+            sleepSection(), paddedDivider(), networkSection(), paddedDivider(),
+            clipboardSection(), paddedDivider(), batterySection(),
+        ]
+        for section in sections {
+            addArrangedSubview(section)
+            section.widthAnchor.constraint(equalToConstant: 284).isActive = true
+        }
     }
 
     private func sleepSection() -> NSView {
@@ -381,7 +394,7 @@ class PanelContentView: NSStackView {
     // MARK: - Bind Combine
 
     private func bind() {
-        state.$isSleepPrevented
+        state.$isSleepPrevented.combineLatest(state.$lidAwake).map { $0.0 }
             .receive(on: RunLoop.main)
             .sink { [weak self] on in self?.updateSleep(on) }
             .store(in: &cancellables)
@@ -391,7 +404,7 @@ class PanelContentView: NSStackView {
             .sink { [weak self] lbl in
                 self?.sleepSub.stringValue =
                     lbl.map { "Осталось: \($0)" }
-                    ?? (self?.state.isSleepPrevented == true ? "Мак не уснёт" : "Крышка → сон")
+                    ?? (self?.state.sleepStatus ?? "")
                 self?.cancelBtn.isHidden = (lbl == nil)
             }
             .store(in: &cancellables)
@@ -413,8 +426,8 @@ class PanelContentView: NSStackView {
     private func updateSleep(_ on: Bool) {
         sleepToggle.isOn = on
         sleepTitle.stringValue = on ? "Режим без сна" : "Обычный режим"
-        if sleepSub.stringValue == "Крышка → сон" || sleepSub.stringValue == "Мак не уснёт" {
-            sleepSub.stringValue = on ? "Мак не уснёт" : "Крышка → сон"
+        if state.sleepTimerLabel == nil {
+            sleepSub.stringValue = state.sleepStatus
         }
     }
 
@@ -428,7 +441,9 @@ class PanelContentView: NSStackView {
             return
         }
         for (i, text) in items.prefix(7).enumerated() {
-            clipStack.addArrangedSubview(clipRow(index: i + 1, text: text))
+            let row = clipRow(index: i + 1, text: text)
+            clipStack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: clipStack.widthAnchor).isActive = true
         }
     }
 
@@ -471,8 +486,6 @@ class PanelContentView: NSStackView {
         btn.tag = index - 1
         btn.action = #selector(copyItem(_:))
         btn.translatesAutoresizingMaskIntoConstraints = false
-        btn.leadingAnchor.constraint(equalTo: clipStack.leadingAnchor).isActive = true
-        btn.trailingAnchor.constraint(equalTo: clipStack.trailingAnchor).isActive = true
         return btn
     }
 
