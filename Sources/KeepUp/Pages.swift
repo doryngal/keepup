@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 
 enum Page: Int, CaseIterable {
-    case overview, cpu, gpu, memory, disk, network, battery, sensors, bluetooth, clock, settings
+    case overview, cpu, gpu, memory, disk, network, battery, sensors, bluetooth, clock, phone, settings
 
     var title: String {
         switch self {
@@ -16,6 +16,7 @@ enum Page: Int, CaseIterable {
         case .sensors: return "Датчики"
         case .bluetooth: return "Bluetooth"
         case .clock: return "Часы"
+        case .phone: return "С телефона"
         case .settings: return "Настройки"
         }
     }
@@ -32,6 +33,7 @@ enum Page: Int, CaseIterable {
         case .sensors: return "thermometer.medium"
         case .bluetooth: return "headphones"
         case .clock: return "clock"
+        case .phone: return "iphone"
         case .settings: return "gearshape.fill"
         }
     }
@@ -48,6 +50,7 @@ enum Page: Int, CaseIterable {
         case .sensors: return SensorsPage()
         case .bluetooth: return BluetoothPage()
         case .clock: return ClockPage()
+        case .phone: return PhonePage()
         case .settings: return SettingsPage()
         }
     }
@@ -213,23 +216,19 @@ final class DiskPage: PageView {
 final class NetworkPage: PageView {
     private let graph = Graph()
     private let table = Table()
-    private let publicIP = HoverButton()
+    private lazy var publicIP = WideButton("Показать внешний IP") { [weak self] in
+        self?.loadPublicIP()
+    }
+    private let wifiName = WideButton("Показывать имя сети Wi-Fi") { WiFiAccess.shared.request() }
     private let processes = ProcessTable()
 
     override init() {
         super.init()
         graph.maximum = nil
         graph.scaleText = { Format.bytes($0) + "/с" }
-        publicIP.title = "Показать внешний IP"
-        publicIP.font = .systemFont(ofSize: 12, weight: .medium)
-        publicIP.contentTintColor = .white
         publicIP.toolTip = "Отправит один запрос на api.ipify.org"
-        publicIP.target = self
-        publicIP.action = #selector(loadPublicIP)
-        publicIP.translatesAutoresizingMaskIntoConstraints = false
-        publicIP.widthAnchor.constraint(equalToConstant: Theme.inner).isActive = true
-        publicIP.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        add(graph, table, publicIP)
+        wifiName.toolTip = "macOS даёт имя сети только с доступом к геолокации"
+        add(graph, table, wifiName, publicIP)
         section("Используют сеть сейчас")
         add(processes)
     }
@@ -237,6 +236,7 @@ final class NetworkPage: PageView {
 
     override func update(_ m: Monitor) {
         let s = m.now
+        wifiName.isHidden = WiFiAccess.shared.granted
         graph.series = [(m.history["in"], Theme.green), (m.history["out"], Theme.blue)]
         var rows = [
             Row("Загрузка", Format.bytes(s.netIn) + "/с", Theme.green),
@@ -250,7 +250,7 @@ final class NetworkPage: PageView {
         processes.update(m.details.processes[.network])
     }
 
-    @objc private func loadPublicIP() {
+    private func loadPublicIP() {
         publicIP.title = "Узнаю…"
         URLSession.shared.dataTask(with: URL(string: "https://api.ipify.org")!) {
             [weak self] data, _, _ in
@@ -307,14 +307,20 @@ final class SensorsPage: PageView {
     private let graph = Graph()
     private let table = Table()
     private let power = Table()
+    private let fanTitle = label(
+        "Скорость вентилятора", size: 11, weight: .semibold, color: Theme.secondary)
+    private let fan = Chips(
+        [("auto", "Авто"), ("30", "30%"), ("60", "60%"), ("100", "Макс.")], columns: 4,
+        isOn: { Admin.shared.fan == $0 }, toggle: Admin.shared.setFan)
+    private let powerAccess = WideButton("Показать мощность процессора") { Admin.shared.request() }
 
     override init() {
         super.init()
         graph.maximum = 110
         graph.scaleText = { "\(Int($0))°" }
-        add(graph, table)
+        add(graph, table, fanTitle, fan)
         section("Мощность")
-        add(power)
+        add(power, powerAccess)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -334,8 +340,13 @@ final class SensorsPage: PageView {
                     s.fans.count > 1 ? "Вентилятор \(i + 1)" : "Вентилятор",
                     fan.rpm < 1 ? "стоит" : "\(Int(fan.rpm)) из \(Int(fan.max)) об/мин")
             }
+        fanTitle.isHidden = s.fans.isEmpty
+        fan.isHidden = s.fans.isEmpty
+        fan.refresh()
+        let measured = Admin.shared.watts ?? (s.power.cpu, s.power.gpu, s.power.ane)
+        powerAccess.isHidden = measured.cpu > 0 || Admin.shared.access != .off
         var watts = [
-            ("Процессор", s.power.cpu), ("Графика", s.power.gpu), ("Нейромодуль", s.power.ane),
+            ("Процессор", measured.cpu), ("Графика", measured.gpu), ("Нейромодуль", measured.ane),
             ("Память", s.power.ram),
         ]
         if let system = s.power.system { watts.insert(("Весь мак", system), at: 0) }
@@ -359,8 +370,10 @@ final class BluetoothPage: PageView {
             return
         }
         table.rows =
-            devices.isEmpty
-            ? [Row("Нет подключённых устройств", "")] : devices.map { Row($0.name, $0.battery) }
+            (devices.isEmpty
+                ? [Row("Нет подключённых устройств", "")]
+                : devices.map { Row($0.name, $0.battery, Theme.green) })
+            + m.details.bluetoothPaired.map { Row($0, "не подключено") }
     }
 }
 
@@ -459,7 +472,58 @@ final class MonthView: Canvas {
     }
 }
 
+final class PhonePage: PageView {
+    private let image = NSImageView()
+    private let address = label("", size: 12, color: Theme.secondary)
+    private let note = label(
+        "Открой страницу камерой телефона. Нужна та же сеть Wi-Fi. "
+            + "Ссылку не публикуй: по ней видны показатели мака. Если выключить, она перестанет работать.",
+        size: 11, color: Theme.secondary)
+    private lazy var toggle = Chips(
+        [("remote", "Показывать мак на телефоне")], columns: 1, isOn: { _ in Prefs.remoteKey != nil }
+    ) { [weak self] _ in
+        RemoteServer.shared.setEnabled(Prefs.remoteKey == nil)
+        self?.refresh()
+    }
+    private lazy var copy = WideButton("Скопировать ссылку") {
+        guard let link = RemoteServer.shared.link else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+    }
+    private var shown: String?
+
+    override init() {
+        super.init()
+        image.translatesAutoresizingMaskIntoConstraints = false
+        image.wantsLayer = true
+        image.layer?.backgroundColor = .white
+        image.layer?.cornerRadius = 12
+        image.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        image.heightAnchor.constraint(equalToConstant: 180).isActive = true
+        note.lineBreakMode = .byWordWrapping
+        note.maximumNumberOfLines = 0
+        note.preferredMaxLayoutWidth = Theme.inner
+        add(toggle, image, address, copy, note)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func update(_: Monitor) { refresh() }
+
+    private func refresh() {
+        let server = RemoteServer.shared
+        let link = server.problem == nil ? server.link : nil
+        if link != shown { image.image = link.flatMap { qrImage($0, side: 160) } }
+        shown = link
+        image.isHidden = link == nil
+        copy.isHidden = link == nil
+        address.stringValue =
+            link ?? server.problem ?? (Prefs.remoteKey == nil ? "Выключено" : "Нет сети Wi-Fi")
+    }
+}
+
 final class SettingsPage: PageView {
+    private let admin = WideButton("") { Admin.shared.request() }
+    private let wifi = WideButton("") { WiFiAccess.shared.request() }
     private let loginNote = label("", size: 11, color: Theme.orange)
 
     override init() {
@@ -474,11 +538,19 @@ final class SettingsPage: PageView {
             Chips(
                 [("graphs", "Графики рядом с процентами")], columns: 1, isOn: { _ in Prefs.graphs }
             ) { _ in Prefs.graphs.toggle() })
+        add(
+            Chips(
+                [("widget", "Виджет на рабочем столе")], columns: 1, isOn: { _ in Prefs.widget }
+            ) { _ in Prefs.widget.toggle() })
         section("Предупреждать")
         add(
             Chips(
                 Alert.allCases.map { ($0.rawValue, $0.title) }, columns: 2,
                 isOn: { Prefs.alerts.contains($0) }, toggle: Prefs.toggleAlert))
+        section("Разрешения")
+        admin.toolTip = "Вентилятор, сон с закрытой крышкой, мощность процессора"
+        wifi.toolTip = "macOS даёт имя сети только с доступом к геолокации"
+        add(admin, wifi)
         section("Программа")
         add(
             Chips(
@@ -488,18 +560,18 @@ final class SettingsPage: PageView {
         loginNote.isHidden = true
         add(loginNote)
 
-        let quit = HoverButton()
-        quit.title = "Закрыть KeepUp"
-        quit.font = .systemFont(ofSize: 12, weight: .medium)
-        quit.contentTintColor = Theme.red
-        quit.target = NSApp
-        quit.action = #selector(NSApplication.terminate(_:))
-        quit.translatesAutoresizingMaskIntoConstraints = false
-        quit.widthAnchor.constraint(equalToConstant: Theme.inner).isActive = true
-        quit.heightAnchor.constraint(equalToConstant: 28).isActive = true
-        add(quit)
+        add(WideButton("Закрыть KeepUp", color: Theme.red) { NSApp.terminate(nil) })
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    override func update(_: Monitor) {
+        let access: [Admin.Access: String] = [
+            .off: "Доступ администратора: разрешить", .asking: "Жду пароль…",
+            .on: "Доступ администратора есть ✓",
+        ]
+        admin.title = access[Admin.shared.access] ?? ""
+        wifi.title = WiFiAccess.shared.granted ? "Имя Wi-Fi доступно ✓" : "Имя Wi-Fi: разрешить"
+    }
 
     private func toggleLogin() {
         let service = SMAppService.mainApp

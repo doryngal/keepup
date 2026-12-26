@@ -10,7 +10,8 @@ class AppState: ObservableObject {
     @Published var clipHistory: [String] = []
 
     var assertionID: IOPMAssertionID = 0
-    private var lidFlag: String?
+
+    init() { Admin.shared.$lid.assign(to: &$lidAwake) }
 
     var sleepStatus: String {
         if !isSleepPrevented { return "Крышка → сон" }
@@ -35,41 +36,15 @@ class AppState: ObservableObject {
         keepAwakeWithLidClosed()
     }
 
-    /// Power assertions do not stop lid-close sleep; only `pmset disablesleep` does, and it needs
-    /// root. One authorization starts a root watcher that restores normal sleep as soon as the
-    /// flag file is removed or KeepUp exits for any reason, including a crash.
     private func keepAwakeWithLidClosed() {
-        let flag = "/tmp/keepup-\(UUID().uuidString)"
-        guard FileManager.default.createFile(atPath: flag, contents: nil) else { return }
-        lidFlag = flag
-        let pid = ProcessInfo.processInfo.processIdentifier
-        let watcher =
-            "trap 'pmset -a disablesleep 0; exit' TERM INT HUP; "
-            + "while [ -e \(flag) ] && kill -0 \(pid); do sleep 1; done; pmset -a disablesleep 0"
-        let command =
-            "/usr/bin/pmset -a disablesleep 1 && { /bin/sh -c \\\"\(watcher)\\\" >/dev/null 2>&1 & }"
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        task.arguments = ["-e", "do shell script \"\(command)\" with administrator privileges"]
-        task.terminationHandler = { [weak self] done in
-            let granted = done.terminationStatus == 0
-            DispatchQueue.main.async {
-                guard let self, self.lidFlag == flag else { return }
-                self.lidAwake = granted
-                if !granted {
-                    self.releaseLid()
-                    self.notify(
-                        title: "KeepUp", body: "Без пароля мак уснёт при закрытии крышки")
-                }
+        Admin.shared.request { [weak self] granted in
+            guard let self, isSleepPrevented else { return }
+            if granted {
+                Admin.shared.setLid(true)
+            } else {
+                notify(title: "KeepUp", body: "Без пароля мак уснёт при закрытии крышки")
             }
         }
-        do { try task.run() } catch { releaseLid() }
-    }
-
-    private func releaseLid() {
-        if let flag = lidFlag { try? FileManager.default.removeItem(atPath: flag) }
-        lidFlag = nil
-        lidAwake = false
     }
 
     func disableSleep() {
@@ -84,7 +59,7 @@ class AppState: ObservableObject {
         sleepEndDate = nil
         sleepTimerLabel = nil
         isSleepPrevented = false
-        releaseLid()
+        Admin.shared.setLid(false)
         notify(title: "KeepUp 💤", body: "Обычный режим сна восстановлен")
     }
 

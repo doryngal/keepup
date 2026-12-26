@@ -114,6 +114,7 @@ struct Details {
     var diskHealth: DiskHealth?
     var connection = Connection()
     var bluetooth: [BluetoothDevice]?
+    var bluetoothPaired: [String] = []
 }
 
 struct History {
@@ -141,6 +142,7 @@ final class Monitor: ObservableObject {
             queue.async { [self] in
                 visiblePage = page
             }
+            Admin.shared.wantsPower = page == .sensors
             if page != nil { refreshDetails() }
         }
     }
@@ -526,11 +528,14 @@ final class Monitor: ObservableObject {
             let list = topEnergy()
             return { $0.processes[.battery] = list }
         case .bluetooth:
-            guard time - bluetoothRead > 20 else { return nil }
+            guard time - bluetoothRead > 5 else { return nil }
             bluetoothRead = time
             let devices = readBluetooth()
-            return { $0.bluetooth = devices }
-        case .overview, .gpu, .sensors, .clock, .settings:
+            return {
+                $0.bluetooth = devices.connected
+                $0.bluetoothPaired = devices.paired
+            }
+        case .overview, .gpu, .sensors, .clock, .phone, .settings:
             return nil
         }
     }
@@ -723,7 +728,7 @@ final class Monitor: ObservableObject {
         return connection
     }
 
-    private func readBluetooth() -> [BluetoothDevice] {
+    private func readBluetooth() -> (connected: [BluetoothDevice], paired: [String]) {
         var levels: [String: String] = [:]
         eachService("AppleDeviceManagementHIDEventService") { device in
             guard property(device, "BluetoothDevice") as? Bool == true,
@@ -745,9 +750,12 @@ final class Monitor: ObservableObject {
                 levels[name] = parts.isEmpty ? "подключено" : parts.joined(separator: "  ")
             }
         }
-        return levels.sorted { $0.key < $1.key }.map {
-            BluetoothDevice(name: $0.key, battery: $0.value)
-        }
+        let paired = (root?["device_not_connected"] as? [[String: Any]] ?? []).flatMap(\.keys)
+        return (
+            levels.sorted { $0.key < $1.key }.map {
+                BluetoothDevice(name: $0.key, battery: $0.value)
+            }, paired.filter { levels[$0] == nil }.sorted()
+        )
     }
 }
 

@@ -85,7 +85,7 @@ final class SMC {
         return status == kIOReturnSuccess && output.result == 0 ? output : nil
     }
 
-    func value(_ key: String) -> Double? {
+    private func prepare(_ key: String) -> (input: Message, info: KeyInfo)? {
         let code = key.utf8.reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
         var input = Message()
         input.key = code
@@ -95,6 +95,19 @@ final class SMC {
         }
         guard let info = infoCache[code] ?? nil else { return nil }
         input.info.dataSize = info.dataSize
+        return (input, info)
+    }
+
+    /// Needs root. The value must have exactly the size the key expects.
+    func write(_ key: String, _ bytes: [UInt8]) -> Bool {
+        guard case (var input, let info)? = prepare(key), info.dataSize == bytes.count else { return false }
+        input.command = 6
+        withUnsafeMutableBytes(of: &input.bytes) { $0.copyBytes(from: bytes) }
+        return call(&input) != nil
+    }
+
+    func value(_ key: String) -> Double? {
+        guard case (var input, let info)? = prepare(key) else { return nil }
         input.command = 5
         guard let output = call(&input) else { return nil }
         let b = withUnsafeBytes(of: output.bytes) { [UInt8]($0) }

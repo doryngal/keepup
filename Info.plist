@@ -4,12 +4,14 @@
 <dict>
     <key>CFBundleName</key><string>KeepUp</string>
     <key>CFBundleIdentifier</key><string>dev.daryn.keepup</string>
-    <key>CFBundleVersion</key><string>3.0.0</string>
-    <key>CFBundleShortVersionString</key><string>3.0</string>
+    <key>CFBundleVersion</key><string>3.1.0</string>
+    <key>CFBundleShortVersionString</key><string>3.1</string>
     <key>CFBundleExecutable</key><string>KeepUp</string>
     <key>LSUIElement</key><true/>
     <key>NSUserNotificationAlertStyle</key><string>alert</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
+    <key>NSLocationUsageDescription</key><string>Нужно только для имени сети Wi-Fi: macOS не показывает его без этого доступа. Место KeepUp не читает.</string>
+    <key>NSLocationWhenInUseUsageDescription</key><string>Нужно только для имени сети Wi-Fi: macOS не показывает его без этого доступа. Место KeepUp не читает.</string>
     <key>NSPrincipalClass</key><string>NSApplication</string>
 </dict>
 </plist>

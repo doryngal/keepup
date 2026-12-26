@@ -490,6 +490,27 @@ final class ProcessTable: Canvas {
     }
 }
 
+/// Full-width button.
+final class WideButton: HoverButton {
+    private let onClick: () -> Void
+
+    init(_ title: String, color: NSColor = .white, onClick: @escaping () -> Void) {
+        self.onClick = onClick
+        super.init(frame: .zero)
+        self.title = title
+        font = .systemFont(ofSize: 12, weight: .medium)
+        contentTintColor = color
+        target = self
+        action = #selector(clicked)
+        translatesAutoresizingMaskIntoConstraints = false
+        widthAnchor.constraint(equalToConstant: Theme.inner).isActive = true
+        heightAnchor.constraint(equalToConstant: 28).isActive = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    @objc private func clicked() { onClick() }
+}
+
 /// Grid of on/off buttons.
 final class Chips: NSStackView {
     private var buttons: [(key: String, button: HoverButton)] = []
@@ -535,7 +556,7 @@ final class Chips: NSStackView {
         toggle(buttons[sender.tag].key)
         refresh()
     }
-    private func refresh() {
+    func refresh() {
         for (key, button) in buttons {
             let on = isOn(key)
             button.normalBg = on ? Theme.blue.withAlphaComponent(0.55) : Theme.faint

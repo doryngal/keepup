@@ -1,6 +1,82 @@
 import AppKit
 import Combine
 
+// MARK: - Tiles
+
+/// Two columns of live metrics, used by the overview and the desktop widget.
+final class TileGrid: NSStackView {
+    private var tiles: [Page: Tile] = [:]
+
+    init(_ pages: [Page], open: @escaping (Page) -> Void) {
+        super.init(frame: .zero)
+        orientation = .vertical
+        spacing = 8
+        let colors: [Page: NSColor] = [
+            .cpu: Theme.blue, .gpu: Theme.purple, .memory: Theme.green, .disk: Theme.teal,
+            .network: Theme.green, .sensors: Theme.orange, .battery: Theme.green,
+            .clock: Theme.blue,
+        ]
+        for start in stride(from: 0, to: pages.count, by: 2) {
+            let row = NSStackView()
+            row.spacing = 8
+            for page in pages[start..<min(start + 2, pages.count)] {
+                let title = page == .sensors ? "Нагрев" : page.title
+                let tile = Tile(title, colors[page] ?? Theme.blue) { open(page) }
+                tiles[page] = tile
+                row.addArrangedSubview(tile)
+            }
+            addArrangedSubview(row)
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func update(_ m: Monitor) {
+        let s = m.now
+        func set(
+            _ page: Page, _ value: String, _ note: String = "",
+            _ graphs: [(values: [Double], color: NSColor)] = [], _ maximum: Double = 1
+        ) {
+            guard let tile = tiles[page] else { return }
+            tile.value = value
+            tile.note = note
+            tile.graphs = graphs
+            tile.maximum = maximum
+            tile.needsDisplay = true
+        }
+        set(.cpu, Format.percent(s.cpu), "", [(m.history["cpu"], Theme.blue)])
+        set(.gpu, s.gpu.map(Format.percent) ?? "—", "", [(m.history["gpu"], Theme.purple)])
+        set(
+            .memory, Format.percent(s.ram), Format.bytes(s.ramUsed),
+            [(m.history["ram"], Theme.green)])
+        let read = m.history["read"]
+        let write = m.history["write"]
+        set(
+            .disk, s.volumes.first.map { Format.disk($0.free) } ?? "—", "свободно",
+            [(read, Theme.blue), (write, Theme.orange)], max(1_048_576, (read + write).max() ?? 0))
+        let received = m.history["in"]
+        let sent = m.history["out"]
+        set(
+            .network, "↓\(Format.short(s.netIn)) ↑\(Format.short(s.netOut))", "",
+            [(received, Theme.green), (sent, Theme.blue)],
+            max(102_400, (received + sent).max() ?? 0))
+        set(
+            .sensors, s.cpuTemperature.map { "\(Int($0.rounded()))°" } ?? "—",
+            s.fans.first.map { $0.rpm < 1 ? "вент. стоит" : "\(Int($0.rpm)) об/мин" } ?? "",
+            [(m.history["temp"], Theme.orange)], 110)
+        if let b = s.battery {
+            set(
+                .battery, "\(b.level)%",
+                b.minutesLeft.map(Format.minutes) ?? (b.onAC ? "от сети" : "от батареи"))
+        }
+        let time = DateFormatter()
+        time.locale = Locale(identifier: "ru_RU")
+        time.dateFormat = "HH:mm"
+        let clock = time.string(from: Date())
+        time.dateFormat = "d MMMM"
+        set(.clock, clock, time.string(from: Date()))
+    }
+}
+
 // MARK: - Overview
 
 final class OverviewPage: PageView {
@@ -13,40 +89,18 @@ final class OverviewPage: PageView {
     private let sleepToggle = SleepToggle(frame: NSRect(x: 0, y: 0, width: 46, height: 27))
     private let cancelBtn = HoverButton(frame: NSRect(x: 0, y: 0, width: 36, height: 28))
 
-    // Metrics
-    private let cpu: Tile
-    private let gpu: Tile
-    private let memory: Tile
-    private let disk: Tile
-    private let network: Tile
-    private let sensors: Tile
-    private let battery: Tile
-    private let clock: Tile
+    private let tiles: TileGrid
 
     // Clipboard
     private let clipStack = NSStackView()
 
     init(state: AppState, open: @escaping (Page) -> Void) {
         self.state = state
-        cpu = Tile("Процессор", Theme.blue) { open(.cpu) }
-        gpu = Tile("Графика", Theme.purple) { open(.gpu) }
-        memory = Tile("Память", Theme.green) { open(.memory) }
-        disk = Tile("Диск", Theme.teal) { open(.disk) }
-        network = Tile("Сеть", Theme.green) { open(.network) }
-        sensors = Tile("Нагрев", Theme.orange) { open(.sensors) }
-        battery = Tile("Батарея", Theme.green) { open(.battery) }
-        clock = Tile("Часы", Theme.blue) { open(.clock) }
+        tiles = TileGrid(
+            [.cpu, .gpu, .memory, .disk, .network, .sensors, .battery, .clock], open: open)
         super.init()
         spacing = 14
-        let grid = NSStackView()
-        grid.orientation = .vertical
-        grid.spacing = 8
-        for pair in [(cpu, gpu), (memory, disk), (network, sensors), (battery, clock)] {
-            let row = NSStackView(views: [pair.0, pair.1])
-            row.spacing = 8
-            grid.addArrangedSubview(row)
-        }
-        for section in [sleepSection(), grid, clipboardSection()] {
+        for section in [sleepSection(), tiles, clipboardSection()] {
             addArrangedSubview(section)
             section.widthAnchor.constraint(equalToConstant: Theme.inner).isActive = true
         }
@@ -54,41 +108,7 @@ final class OverviewPage: PageView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func update(_ m: Monitor) {
-        let s = m.now
-        cpu.value = Format.percent(s.cpu)
-        cpu.graphs = [(m.history["cpu"], Theme.blue)]
-        gpu.value = s.gpu.map(Format.percent) ?? "—"
-        gpu.graphs = [(m.history["gpu"], Theme.purple)]
-        memory.value = Format.percent(s.ram)
-        memory.note = Format.bytes(s.ramUsed)
-        memory.graphs = [(m.history["ram"], Theme.green)]
-        if let main = s.volumes.first {
-            disk.value = Format.disk(main.free)
-            disk.note = "свободно"
-        }
-        disk.graphs = [(m.history["read"], Theme.blue), (m.history["write"], Theme.orange)]
-        disk.maximum = max(1_048_576, (m.history["read"] + m.history["write"]).max() ?? 0)
-        network.value = "↓\(Format.short(s.netIn)) ↑\(Format.short(s.netOut))"
-        network.graphs = [(m.history["in"], Theme.green), (m.history["out"], Theme.blue)]
-        network.maximum = max(102_400, (m.history["in"] + m.history["out"]).max() ?? 0)
-        sensors.value = s.cpuTemperature.map { "\(Int($0.rounded()))°" } ?? "—"
-        sensors.note = s.fans.first.map { $0.rpm < 1 ? "вент. стоит" : "\(Int($0.rpm)) об/мин" } ?? ""
-        sensors.graphs = [(m.history["temp"], Theme.orange)]
-        sensors.maximum = 110
-        if let b = s.battery {
-            battery.value = "\(b.level)%"
-            battery.note =
-                b.minutesLeft.map(Format.minutes) ?? (b.onAC ? "от сети" : "от батареи")
-        }
-        let time = DateFormatter()
-        time.locale = Locale(identifier: "ru_RU")
-        time.dateFormat = "HH:mm"
-        clock.value = time.string(from: Date())
-        time.dateFormat = "d MMMM"
-        clock.note = time.string(from: Date())
-        [cpu, gpu, memory, disk, network, sensors, battery, clock].forEach { $0.needsDisplay = true }
-    }
+    override func update(_ m: Monitor) { tiles.update(m) }
 
     // MARK: - Sleep
 

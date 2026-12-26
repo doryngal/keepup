@@ -8,6 +8,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     let state = AppState()
     let monitor = Monitor()
 
+    private var widget: DesktopWidget?
+
     private var showTimer: Timer?
     private var hideTimer: Timer?
     private var isShowing = false
@@ -49,6 +51,26 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             .store(in: &cancellables)
         monitor.start()
+
+        Admin.shared.notify = { [weak self] in self?.state.notify(title: "KeepUp", body: $0) }
+        RemoteServer.shared.monitor = monitor
+        RemoteServer.shared.start()
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .map { _ in }.prepend(()).receive(on: RunLoop.main)
+            .sink { [weak self] in self?.updateWidget() }
+            .store(in: &cancellables)
+        // `open -a KeepUp --args --setup` asks for every permission at once.
+        if CommandLine.arguments.contains("--setup") {
+            NSApp.activate(ignoringOtherApps: true)
+            WiFiAccess.shared.request()
+            Admin.shared.request()
+        }
+    }
+
+    private func updateWidget() {
+        guard Prefs.widget != (widget != nil) else { return }
+        widget?.orderOut(nil)
+        widget = Prefs.widget ? DesktopWidget(monitor: monitor) : nil
     }
 
     // MARK: - Panel

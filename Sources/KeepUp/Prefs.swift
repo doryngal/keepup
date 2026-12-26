@@ -51,6 +51,17 @@ enum Prefs {
     static var cities: Set<String> { saved("cities", ["Europe/London", "America/New_York"]) }
     static func toggleCity(_ key: String) { store.set(toggled(key, in: cities), forKey: "cities") }
 
+    static var widget: Bool {
+        get { store.bool(forKey: "widget") }
+        set { store.set(newValue, forKey: "widget") }
+    }
+
+    /// Key in the link to the phone page, nil while the page is off.
+    static var remoteKey: String? {
+        get { store.string(forKey: "remoteKey") }
+        set { store.set(newValue, forKey: "remoteKey") }
+    }
+
     static var graphs: Bool {
         get { store.bool(forKey: "graphs") }
         set { store.set(newValue, forKey: "graphs") }
