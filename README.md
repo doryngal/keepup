@@ -6,7 +6,6 @@
   <img src="https://img.shields.io/badge/macOS-13%2B-111827?logo=apple&logoColor=white" alt="macOS 13+">
   <img src="https://img.shields.io/badge/Swift-AppKit-F05138?logo=swift&logoColor=white" alt="Swift, AppKit">
   <a href="LICENSE"><img src="https://img.shields.io/badge/лицензия-MIT-3FCC82" alt="Лицензия MIT"></a>
-  <a href="../../stargazers"><img src="https://img.shields.io/github/stars/doryngal/keepup?label=звёзды&color=B37AFF" alt="Звёзды"></a>
 </p>
 
 <p align="center">
