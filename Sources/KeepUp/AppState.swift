@@ -7,11 +7,7 @@ class AppState: ObservableObject {
     @Published var isSleepPrevented = false
     @Published var lidAwake = false
     @Published var sleepTimerLabel: String? = nil
-    @Published var netIn = "—"
-    @Published var netOut = "—"
     @Published var clipHistory: [String] = []
-    @Published var batteryPercent: Int = 100
-    @Published var isCharging = true
 
     var assertionID: IOPMAssertionID = 0
     private var lidFlag: String?

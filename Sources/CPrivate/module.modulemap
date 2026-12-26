@@ -1,0 +1,5 @@
+module CPrivate [system] {
+    header "CPrivate.h"
+    link "IOReport"
+    export *
+}

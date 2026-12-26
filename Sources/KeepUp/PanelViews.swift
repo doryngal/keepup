@@ -1,188 +1,96 @@
 import AppKit
 import Combine
 
-// MARK: - SleepToggle (custom animated toggle)
+// MARK: - Overview
 
-class SleepToggle: NSView {
-    var isOn = false { didSet { animate() } }
-    var onToggle: ((Bool) -> Void)?
-    private let track = CALayer()
-    private let knob = CALayer()
-
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        track.cornerRadius = frame.height / 2
-        track.frame = bounds
-        layer?.addSublayer(track)
-        let ks = frame.height - 6
-        knob.backgroundColor = NSColor.white.cgColor
-        knob.cornerRadius = ks / 2
-        knob.shadowOpacity = 0.3
-        knob.shadowRadius = 2
-        knob.frame = CGRect(x: 3, y: 3, width: ks, height: ks)
-        layer?.addSublayer(knob)
-        addGestureRecognizer(NSClickGestureRecognizer(target: self, action: #selector(tap)))
-        animate()
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    @objc private func tap() {
-        isOn.toggle()
-        onToggle?(isOn)
-    }
-
-    private func animate() {
-        let ks = bounds.height - 6
-        let onX = bounds.width - ks - 3
-        let blue = NSColor(red: 0.04, green: 0.52, blue: 1, alpha: 1).cgColor
-        let off = NSColor.white.withAlphaComponent(0.15).cgColor
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.26)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
-        track.backgroundColor = isOn ? blue : off
-        knob.frame = CGRect(x: isOn ? onX : 3, y: 3, width: ks, height: ks)
-        CATransaction.commit()
-    }
-}
-
-// MARK: - HoverButton (rounded button with hover tint)
-
-class HoverButton: NSButton {
-    var normalBg: NSColor = NSColor.white.withAlphaComponent(0.08) {
-        didSet { layer?.backgroundColor = normalBg.cgColor }
-    }
-    var hoverBg: NSColor = NSColor.white.withAlphaComponent(0.16)
-    private var tracking: NSTrackingArea?
-
-    override func awakeFromNib() {
-        super.awakeFromNib()
-        styleMe()
-    }
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        styleMe()
-    }
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        styleMe()
-    }
-
-    private func styleMe() {
-        title = ""
-        isBordered = false
-        bezelStyle = .regularSquare
-        wantsLayer = true
-        layer?.cornerRadius = 9
-        layer?.backgroundColor = normalBg.cgColor
-    }
-
-    // Rows put labels on top of the button; clicks on them must still reach it.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        super.hitTest(point) == nil ? nil : self
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let t = tracking { removeTrackingArea(t) }
-        tracking = NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways], owner: self)
-        addTrackingArea(tracking!)
-    }
-    override func mouseEntered(with e: NSEvent) {
-        super.mouseEntered(with: e)
-        layer?.backgroundColor = hoverBg.cgColor
-    }
-    override func mouseExited(with e: NSEvent) {
-        super.mouseExited(with: e)
-        layer?.backgroundColor = normalBg.cgColor
-    }
-}
-
-// MARK: - Helpers
-
-func label(
-    _ text: String, size: CGFloat, weight: NSFont.Weight = .regular,
-    color: NSColor = .white, mono: Bool = false
-) -> NSTextField {
-    let f = NSTextField(labelWithString: text)
-    f.font =
-        mono
-        ? NSFont.monospacedSystemFont(ofSize: size, weight: weight)
-        : NSFont.systemFont(ofSize: size, weight: weight)
-    f.textColor = color
-    f.lineBreakMode = .byTruncatingTail
-    f.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    f.isEditable = false
-    f.drawsBackground = false
-    return f
-}
-
-func divider() -> NSView {
-    let v = NSView()
-    v.wantsLayer = true
-    v.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.1).cgColor
-    v.translatesAutoresizingMaskIntoConstraints = false
-    v.widthAnchor.constraint(equalToConstant: 284).isActive = true
-    v.heightAnchor.constraint(equalToConstant: 1).isActive = true
-    return v
-}
-
-// MARK: - PanelContentView
-
-class PanelContentView: NSStackView {
+final class OverviewPage: PageView {
     private let state: AppState
     private var cancellables = Set<AnyCancellable>()
 
     // Sleep
     private let sleepTitle = label("Обычный режим", size: 15, weight: .semibold)
-    private let sleepSub = label("Крышка → сон", size: 12, color: .white.withAlphaComponent(0.45))
+    private let sleepSub = label("Крышка → сон", size: 12, color: Theme.secondary)
     private let sleepToggle = SleepToggle(frame: NSRect(x: 0, y: 0, width: 46, height: 27))
-
-    // Timer
-    private var timerBtns: [HoverButton] = []
     private let cancelBtn = HoverButton(frame: NSRect(x: 0, y: 0, width: 36, height: 28))
 
-    // Network
-    private let netInVal = label("—", size: 14, weight: .semibold, mono: true)
-    private let netOutVal = label("—", size: 14, weight: .semibold, mono: true)
+    // Metrics
+    private let cpu: Tile
+    private let gpu: Tile
+    private let memory: Tile
+    private let disk: Tile
+    private let network: Tile
+    private let sensors: Tile
+    private let battery: Tile
+    private let clock: Tile
 
     // Clipboard
     private let clipStack = NSStackView()
 
-    // Battery
-    private let battIcon = NSImageView()
-    private let battPct = label("—%", size: 13, weight: .semibold, mono: true)
-    private let battLabel = label("На батарее", size: 11, color: .white.withAlphaComponent(0.38))
-    private let battTrack = NSView()
-    private let battFill = NSView()
-
-    init(state: AppState) {
+    init(state: AppState, open: @escaping (Page) -> Void) {
         self.state = state
-        super.init(frame: NSRect(x: 0, y: 0, width: 316, height: 100))
-        orientation = .vertical
-        alignment = .left
-        spacing = 0
-        edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
-        build()
+        cpu = Tile("Процессор", Theme.blue) { open(.cpu) }
+        gpu = Tile("Графика", Theme.purple) { open(.gpu) }
+        memory = Tile("Память", Theme.green) { open(.memory) }
+        disk = Tile("Диск", Theme.teal) { open(.disk) }
+        network = Tile("Сеть", Theme.green) { open(.network) }
+        sensors = Tile("Нагрев", Theme.orange) { open(.sensors) }
+        battery = Tile("Батарея", Theme.green) { open(.battery) }
+        clock = Tile("Часы", Theme.blue) { open(.clock) }
+        super.init()
+        spacing = 14
+        let grid = NSStackView()
+        grid.orientation = .vertical
+        grid.spacing = 8
+        for pair in [(cpu, gpu), (memory, disk), (network, sensors), (battery, clock)] {
+            let row = NSStackView(views: [pair.0, pair.1])
+            row.spacing = 8
+            grid.addArrangedSubview(row)
+        }
+        for section in [sleepSection(), grid, clipboardSection()] {
+            addArrangedSubview(section)
+            section.widthAnchor.constraint(equalToConstant: Theme.inner).isActive = true
+        }
         bind()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    // MARK: - Build UI
-
-    private func build() {
-        widthAnchor.constraint(equalToConstant: 316).isActive = true
-        let sections = [
-            sleepSection(), paddedDivider(), networkSection(), paddedDivider(),
-            clipboardSection(), paddedDivider(), batterySection(),
-        ]
-        for section in sections {
-            addArrangedSubview(section)
-            section.widthAnchor.constraint(equalToConstant: 284).isActive = true
+    override func update(_ m: Monitor) {
+        let s = m.now
+        cpu.value = Format.percent(s.cpu)
+        cpu.graphs = [(m.history["cpu"], Theme.blue)]
+        gpu.value = s.gpu.map(Format.percent) ?? "—"
+        gpu.graphs = [(m.history["gpu"], Theme.purple)]
+        memory.value = Format.percent(s.ram)
+        memory.note = Format.bytes(s.ramUsed)
+        memory.graphs = [(m.history["ram"], Theme.green)]
+        if let main = s.volumes.first {
+            disk.value = Format.disk(main.free)
+            disk.note = "свободно"
         }
+        disk.graphs = [(m.history["read"], Theme.blue), (m.history["write"], Theme.orange)]
+        disk.maximum = max(1_048_576, (m.history["read"] + m.history["write"]).max() ?? 0)
+        network.value = "↓\(Format.short(s.netIn)) ↑\(Format.short(s.netOut))"
+        network.graphs = [(m.history["in"], Theme.green), (m.history["out"], Theme.blue)]
+        network.maximum = max(102_400, (m.history["in"] + m.history["out"]).max() ?? 0)
+        sensors.value = s.cpuTemperature.map { "\(Int($0.rounded()))°" } ?? "—"
+        sensors.note = s.fans.first.map { $0.rpm < 1 ? "вент. стоит" : "\(Int($0.rpm)) об/мин" } ?? ""
+        sensors.graphs = [(m.history["temp"], Theme.orange)]
+        sensors.maximum = 110
+        if let b = s.battery {
+            battery.value = "\(b.level)%"
+            battery.note =
+                b.minutesLeft.map(Format.minutes) ?? (b.onAC ? "от сети" : "от батареи")
+        }
+        let time = DateFormatter()
+        time.locale = Locale(identifier: "ru_RU")
+        time.dateFormat = "HH:mm"
+        clock.value = time.string(from: Date())
+        time.dateFormat = "d MMMM"
+        clock.note = time.string(from: Date())
+        [cpu, gpu, memory, disk, network, sensors, battery, clock].forEach { $0.needsDisplay = true }
     }
+
+    // MARK: - Sleep
 
     private func sleepSection() -> NSView {
         let box = NSStackView()
@@ -222,14 +130,13 @@ class PanelContentView: NSStackView {
             let btn = HoverButton()
             btn.title = "\(h)ч"
             btn.font = NSFont.systemFont(ofSize: 12, weight: .medium)
-            btn.contentTintColor = NSColor.white.withAlphaComponent(0.65)
+            btn.contentTintColor = NSColor.white.withAlphaComponent(0.8)
             btn.target = self
             btn.tag = h
             btn.action = #selector(timerTap(_:))
             btn.heightAnchor.constraint(equalToConstant: 28).isActive = true
             btn.translatesAutoresizingMaskIntoConstraints = false
             row.addArrangedSubview(btn)
-            timerBtns.append(btn)
         }
         cancelBtn.title = "✕"
         cancelBtn.font = NSFont.systemFont(ofSize: 12, weight: .medium)
@@ -253,69 +160,7 @@ class PanelContentView: NSStackView {
     @objc private func timerTap(_ s: NSButton) { state.startTimer(hours: s.tag) }
     @objc private func cancelTimer() { state.disableSleep() }
 
-    private func networkSection() -> NSView {
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.spacing = 8
-        row.distribution = .fillEqually
-        row.addArrangedSubview(
-            netTile(
-                icon: "↓", label: "Загрузка",
-                val: netInVal, color: NSColor(red: 0.18, green: 0.78, blue: 0.47, alpha: 1)))
-        row.addArrangedSubview(
-            netTile(
-                icon: "↑", label: "Отдача",
-                val: netOutVal, color: NSColor(red: 0.04, green: 0.52, blue: 1.0, alpha: 1)))
-        return row
-    }
-
-    private func netTile(
-        icon: String, label lbl: String,
-        val: NSTextField, color: NSColor
-    ) -> NSView {
-        let box = NSView()
-        box.wantsLayer = true
-        box.layer?.backgroundColor = color.withAlphaComponent(0.08).cgColor
-        box.layer?.cornerRadius = 12
-        let iconCircle = NSView()
-        iconCircle.wantsLayer = true
-        iconCircle.layer?.backgroundColor = color.withAlphaComponent(0.18).cgColor
-        iconCircle.layer?.cornerRadius = 16
-        let iconLbl = label(icon, size: 13, weight: .bold, color: color)
-        iconCircle.addSubview(iconLbl)
-        iconLbl.translatesAutoresizingMaskIntoConstraints = false
-        iconCircle.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([
-            iconCircle.widthAnchor.constraint(equalToConstant: 32),
-            iconCircle.heightAnchor.constraint(equalToConstant: 32),
-            iconLbl.centerXAnchor.constraint(equalTo: iconCircle.centerXAnchor),
-            iconLbl.centerYAnchor.constraint(equalTo: iconCircle.centerYAnchor),
-        ])
-        let subtitle = label(
-            lbl, size: 10, weight: .medium,
-            color: .white.withAlphaComponent(0.38))
-        let textStack = NSStackView()
-        textStack.orientation = .vertical
-        textStack.spacing = 1
-        textStack.alignment = .left
-        textStack.addArrangedSubview(val)
-        textStack.addArrangedSubview(subtitle)
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.spacing = 10
-        row.alignment = .centerY
-        row.addArrangedSubview(iconCircle)
-        row.addArrangedSubview(textStack)
-        row.translatesAutoresizingMaskIntoConstraints = false
-        box.addSubview(row)
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo: box.leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(equalTo: box.trailingAnchor, constant: -10),
-            row.topAnchor.constraint(equalTo: box.topAnchor, constant: 10),
-            row.bottomAnchor.constraint(equalTo: box.bottomAnchor, constant: -10),
-        ])
-        return box
-    }
+    // MARK: - Clipboard
 
     private func clipboardSection() -> NSView {
         let box = NSStackView()
@@ -358,77 +203,21 @@ class PanelContentView: NSStackView {
 
     @objc private func clearClip() { state.clipHistory.removeAll() }
 
-    private func batterySection() -> NSView {
-        let row = NSStackView()
-        row.orientation = .horizontal
-        row.spacing = 10
-        row.alignment = .centerY
-
-        battIcon.translatesAutoresizingMaskIntoConstraints = false
-        battIcon.widthAnchor.constraint(equalToConstant: 22).isActive = true
-
-        let txt = NSStackView()
-        txt.orientation = .vertical
-        txt.spacing = 1
-        txt.alignment = .left
-        txt.addArrangedSubview(battPct)
-        txt.addArrangedSubview(battLabel)
-
-        battTrack.wantsLayer = true
-        battTrack.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.08).cgColor
-        battTrack.layer?.cornerRadius = 3
-        battTrack.translatesAutoresizingMaskIntoConstraints = false
-        battTrack.widthAnchor.constraint(equalToConstant: 70).isActive = true
-        battTrack.heightAnchor.constraint(equalToConstant: 6).isActive = true
-        battFill.wantsLayer = true
-        battFill.layer?.cornerRadius = 3
-        battTrack.addSubview(battFill)
-
-        row.addArrangedSubview(battIcon)
-        row.addArrangedSubview(txt)
-        row.addArrangedSubview(NSView())
-        row.addArrangedSubview(battTrack)
-        return row
-    }
-
-    // MARK: - Bind Combine
+    // MARK: - Bind
 
     private func bind() {
-        state.$isSleepPrevented.combineLatest(state.$lidAwake).map { $0.0 }
+        state.$isSleepPrevented.combineLatest(state.$lidAwake, state.$sleepTimerLabel)
             .receive(on: RunLoop.main)
-            .sink { [weak self] on in self?.updateSleep(on) }
-            .store(in: &cancellables)
-
-        state.$sleepTimerLabel
-            .receive(on: RunLoop.main)
-            .sink { [weak self] lbl in
-                self?.sleepSub.stringValue =
-                    lbl.map { "Осталось: \($0)" }
-                    ?? (self?.state.sleepStatus ?? "")
-                self?.cancelBtn.isHidden = (lbl == nil)
+            .sink { [weak self] on, _, timer in
+                guard let self else { return }
+                sleepToggle.isOn = on
+                sleepTitle.stringValue = on ? "Режим без сна" : "Обычный режим"
+                sleepSub.stringValue = timer.map { "Осталось: \($0)" } ?? state.sleepStatus
+                cancelBtn.isHidden = timer == nil
             }
             .store(in: &cancellables)
-
-        state.$netIn.receive(on: RunLoop.main)
-            .sink { [weak self] v in self?.netInVal.stringValue = v }.store(in: &cancellables)
-        state.$netOut.receive(on: RunLoop.main)
-            .sink { [weak self] v in self?.netOutVal.stringValue = v }.store(in: &cancellables)
-
         state.$clipHistory.receive(on: RunLoop.main)
             .sink { [weak self] items in self?.updateClip(items) }.store(in: &cancellables)
-
-        state.$batteryPercent.combineLatest(state.$isCharging)
-            .receive(on: RunLoop.main)
-            .sink { [weak self] pct, charging in self?.updateBattery(pct, charging) }
-            .store(in: &cancellables)
-    }
-
-    private func updateSleep(_ on: Bool) {
-        sleepToggle.isOn = on
-        sleepTitle.stringValue = on ? "Режим без сна" : "Обычный режим"
-        if state.sleepTimerLabel == nil {
-            sleepSub.stringValue = state.sleepStatus
-        }
     }
 
     private func updateClip(_ items: [String]) {
@@ -440,7 +229,7 @@ class PanelContentView: NSStackView {
             clipStack.addArrangedSubview(empty)
             return
         }
-        for (i, text) in items.prefix(7).enumerated() {
+        for (i, text) in items.prefix(5).enumerated() {
             let row = clipRow(index: i + 1, text: text)
             clipStack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: clipStack.widthAnchor).isActive = true
@@ -506,31 +295,100 @@ class PanelContentView: NSStackView {
             }
         }
     }
+}
 
-    private func updateBattery(_ pct: Int, _ charging: Bool) {
-        battPct.stringValue = "\(pct)%"
-        battLabel.stringValue = charging ? "Заряжается" : "На батарее"
-        let color: NSColor =
-            charging
-            ? .systemGreen : pct <= 20 ? .systemRed : pct <= 40 ? .systemOrange : .systemGreen
-        let sym =
-            charging
-            ? "bolt.fill"
-            : pct > 75
-                ? "battery.100" : pct > 50 ? "battery.75" : pct > 25 ? "battery.50" : "battery.25"
-        battIcon.image = NSImage(systemSymbolName: sym, accessibilityDescription: nil)
-        battIcon.contentTintColor = color
-        battFill.wantsLayer = true
-        battFill.layer?.backgroundColor = color.withAlphaComponent(0.75).cgColor
-        battFill.frame = CGRect(x: 0, y: 0, width: 70 * CGFloat(pct) / 100, height: 6)
+// MARK: - PanelContentView
+
+/// Tab bar plus the current page.
+final class PanelContentView: NSStackView {
+    var onResize: (() -> Void)?
+    private(set) var page = Page.overview
+    private let state: AppState
+    private let monitor: Monitor
+    private var tabs: [HoverButton] = []
+    private let title = label("", size: 15, weight: .semibold)
+    private var pages: [Page: PageView] = [:]
+    private var lastHeight: CGFloat = 0
+    private var cancellables = Set<AnyCancellable>()
+
+    init(state: AppState, monitor: Monitor) {
+        self.state = state
+        self.monitor = monitor
+        super.init(frame: NSRect(x: 0, y: 0, width: Theme.width, height: 100))
+        orientation = .vertical
+        alignment = .left
+        spacing = 12
+        edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 16, right: 16)
+        widthAnchor.constraint(equalToConstant: Theme.width).isActive = true
+        addArrangedSubview(tabBar())
+        addArrangedSubview(title)
+        open(.overview)
+        monitor.$now.map { _ in }.merge(with: monitor.$details.map { _ in })
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.refresh() }
+            .store(in: &cancellables)
+        state.$clipHistory.map { _ in }.receive(on: RunLoop.main)
+            .sink { [weak self] in self?.refresh() }
+            .store(in: &cancellables)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func tabBar() -> NSView {
+        let bar = NSStackView()
+        bar.spacing = 2
+        let count = CGFloat(Page.allCases.count)
+        for page in Page.allCases {
+            let button = HoverButton()
+            button.image = NSImage(
+                systemSymbolName: page.symbol, accessibilityDescription: page.title)
+            button.imagePosition = .imageOnly
+            button.toolTip = page.title
+            button.tag = page.rawValue
+            button.target = self
+            button.action = #selector(tabTap(_:))
+            button.translatesAutoresizingMaskIntoConstraints = false
+            button.widthAnchor.constraint(
+                equalToConstant: ((Theme.inner - (count - 1) * 2) / count).rounded(.down)
+            ).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+            bar.addArrangedSubview(button)
+            tabs.append(button)
+        }
+        return bar
     }
 
-    private func paddedDivider() -> NSView {
-        let box = NSStackView()
-        box.orientation = .vertical
-        box.spacing = 0
-        box.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
-        box.addArrangedSubview(divider())
-        return box
+    @objc private func tabTap(_ sender: NSButton) {
+        Page(rawValue: sender.tag).map(open)
+    }
+
+    func open(_ page: Page) {
+        pages[self.page]?.removeFromSuperview()
+        self.page = page
+        let view =
+            pages[page]
+            ?? (page == .overview
+                ? OverviewPage(state: state) { [weak self] in self?.open($0) } : page.makeView())
+        pages[page] = view
+        addArrangedSubview(view)
+        title.stringValue = page.title
+        title.isHidden = page == .overview
+        for tab in tabs {
+            let selected = tab.tag == page.rawValue
+            tab.normalBg = selected ? .white.withAlphaComponent(0.18) : .clear
+            tab.contentTintColor = selected ? .white : Theme.secondary
+        }
+        if monitor.page != nil { monitor.page = page }
+        refresh()
+    }
+
+    /// Hidden pages are not redrawn.
+    func refresh() {
+        guard monitor.page != nil else { return }
+        pages[page]?.update(monitor)
+        layoutSubtreeIfNeeded()
+        if fittingSize.height != lastHeight {
+            lastHeight = fittingSize.height
+            onResize?()
+        }
     }
 }

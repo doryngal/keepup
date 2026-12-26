@@ -5,5 +5,5 @@ cd "$(dirname "$0")"
 rm -rf KeepUp.app
 mkdir -p KeepUp.app/Contents/MacOS
 cp Info.plist KeepUp.app/Contents/
-swiftc -O Sources/KeepUp/*.swift -o KeepUp.app/Contents/MacOS/KeepUp
+swiftc -O -target "$(uname -m)-apple-macos13.0" -I Sources/CPrivate Sources/KeepUp/*.swift -o KeepUp.app/Contents/MacOS/KeepUp
 codesign --force --sign - KeepUp.app
