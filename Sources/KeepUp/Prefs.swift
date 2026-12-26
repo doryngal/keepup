@@ -51,6 +51,16 @@ enum Prefs {
     static var cities: Set<String> { saved("cities", ["Europe/London", "America/New_York"]) }
     static func toggleCity(_ key: String) { store.set(toggled(key, in: cities), forKey: "cities") }
 
+    /// Pages removed from the panel, by `Page.key`, and `clipboard`.
+    static var hidden: Set<String> { saved("hidden", []) }
+    static func toggleHidden(_ key: String) { store.set(toggled(key, in: hidden), forKey: "hidden") }
+
+    /// Bookmarks of the files on the shelf.
+    static var shelf: [Data] {
+        get { store.array(forKey: "shelf") as? [Data] ?? [] }
+        set { store.set(newValue, forKey: "shelf") }
+    }
+
     static var widget: Bool {
         get { store.bool(forKey: "widget") }
         set { store.set(newValue, forKey: "widget") }

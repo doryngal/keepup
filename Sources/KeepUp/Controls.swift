@@ -210,11 +210,13 @@ final class Tile: Canvas {
     private let onClick: () -> Void
     private var hovered = false { didSet { needsDisplay = true } }
 
-    init(_ title: String, _ color: NSColor, onClick: @escaping () -> Void) {
+    init(
+        _ title: String, _ color: NSColor, isWide: Bool = false, onClick: @escaping () -> Void
+    ) {
         self.title = title
         self.color = color
         self.onClick = onClick
-        super.init(width: (Theme.inner - 8) / 2, height: 74)
+        super.init(width: isWide ? Theme.inner : (Theme.inner - 8) / 2, height: 74)
         trackMouse()
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
@@ -490,11 +492,14 @@ final class ProcessTable: Canvas {
     }
 }
 
-/// Full-width button.
+/// Text button, as wide as the panel by default.
 final class WideButton: HoverButton {
     private let onClick: () -> Void
 
-    init(_ title: String, color: NSColor = .white, onClick: @escaping () -> Void) {
+    init(
+        _ title: String, color: NSColor = .white, width: CGFloat = Theme.inner,
+        onClick: @escaping () -> Void
+    ) {
         self.onClick = onClick
         super.init(frame: .zero)
         self.title = title
@@ -503,7 +508,7 @@ final class WideButton: HoverButton {
         target = self
         action = #selector(clicked)
         translatesAutoresizingMaskIntoConstraints = false
-        widthAnchor.constraint(equalToConstant: Theme.inner).isActive = true
+        widthAnchor.constraint(equalToConstant: width).isActive = true
         heightAnchor.constraint(equalToConstant: 28).isActive = true
     }
     required init?(coder: NSCoder) { fatalError() }

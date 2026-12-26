@@ -21,7 +21,9 @@ final class TileGrid: NSStackView {
             row.spacing = 8
             for page in pages[start..<min(start + 2, pages.count)] {
                 let title = page == .sensors ? "Нагрев" : page.title
-                let tile = Tile(title, colors[page] ?? Theme.blue) { open(page) }
+                let tile = Tile(
+                    title, colors[page] ?? Theme.blue, isWide: start + 1 == pages.count
+                ) { open(page) }
                 tiles[page] = tile
                 row.addArrangedSubview(tile)
             }
@@ -90,6 +92,7 @@ final class OverviewPage: PageView {
     private let cancelBtn = HoverButton(frame: NSRect(x: 0, y: 0, width: 36, height: 28))
 
     private let tiles: TileGrid
+    private let player: MiniPlayer
 
     // Clipboard
     private let clipStack = NSStackView()
@@ -97,10 +100,14 @@ final class OverviewPage: PageView {
     init(state: AppState, open: @escaping (Page) -> Void) {
         self.state = state
         tiles = TileGrid(
-            [.cpu, .gpu, .memory, .disk, .network, .sensors, .battery, .clock], open: open)
+            [.cpu, .gpu, .memory, .disk, .network, .sensors, .battery, .clock]
+                .filter { !$0.isHidden }, open: open)
+        player = MiniPlayer { open(.music) }
         super.init()
         spacing = 14
-        for section in [sleepSection(), tiles, clipboardSection()] {
+        var sections = [sleepSection(), player, tiles]
+        if !Prefs.hidden.contains("clipboard") { sections.append(clipboardSection()) }
+        for section in sections {
             addArrangedSubview(section)
             section.widthAnchor.constraint(equalToConstant: Theme.inner).isActive = true
         }
@@ -108,7 +115,10 @@ final class OverviewPage: PageView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func update(_ m: Monitor) { tiles.update(m) }
+    override func update(_ m: Monitor) {
+        tiles.update(m)
+        if Page.music.isHidden { player.isHidden = true } else { player.update() }
+    }
 
     // MARK: - Sleep
 
@@ -326,6 +336,7 @@ final class PanelContentView: NSStackView {
     private let state: AppState
     private let monitor: Monitor
     private var tabs: [HoverButton] = []
+    private var bar = NSView()
     private let title = label("", size: 15, weight: .semibold)
     private var pages: [Page: PageView] = [:]
     private var lastHeight: CGFloat = 0
@@ -340,41 +351,83 @@ final class PanelContentView: NSStackView {
         spacing = 12
         edgeInsets = NSEdgeInsets(top: 12, left: 16, bottom: 16, right: 16)
         widthAnchor.constraint(equalToConstant: Theme.width).isActive = true
-        addArrangedSubview(tabBar())
+        bar = tabBar()
+        addArrangedSubview(bar)
         addArrangedSubview(title)
         open(.overview)
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
+            .map { _ in Prefs.hidden }.prepend(Prefs.hidden).receive(on: RunLoop.main)
+            .removeDuplicates().dropFirst()
+            .sink { [weak self] _ in self?.rebuild() }
+            .store(in: &cancellables)
         monitor.$now.map { _ in }.merge(with: monitor.$details.map { _ in })
             .receive(on: RunLoop.main)
             .sink { [weak self] in self?.refresh() }
             .store(in: &cancellables)
-        state.$clipHistory.map { _ in }.receive(on: RunLoop.main)
+        state.$clipHistory.map { _ in }
+            .merge(
+                with: Music.shared.$track.map { _ in }, Music.shared.$artwork.map { _ in },
+                Shelf.shared.$items.map { _ in }
+            )
+            .receive(on: RunLoop.main)
             .sink { [weak self] in self?.refresh() }
             .store(in: &cancellables)
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// After a page has been hidden or brought back.
+    private func rebuild() {
+        tabs = []
+        bar.removeFromSuperview()
+        bar = tabBar()
+        insertArrangedSubview(bar, at: 0)
+        pages.removeValue(forKey: .overview)?.removeFromSuperview()
+        open(page.isHidden ? .overview : page)
+    }
+
+    /// One row while the pages fit into it.
     private func tabBar() -> NSView {
         let bar = NSStackView()
-        bar.spacing = 2
-        let count = CGFloat(Page.allCases.count)
-        for page in Page.allCases {
-            let button = HoverButton()
-            button.image = NSImage(
-                systemSymbolName: page.symbol, accessibilityDescription: page.title)
-            button.imagePosition = .imageOnly
-            button.toolTip = page.title
-            button.tag = page.rawValue
-            button.target = self
-            button.action = #selector(tabTap(_:))
-            button.translatesAutoresizingMaskIntoConstraints = false
-            button.widthAnchor.constraint(
-                equalToConstant: ((Theme.inner - (count - 1) * 2) / count).rounded(.down)
-            ).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 26).isActive = true
-            bar.addArrangedSubview(button)
-            tabs.append(button)
+        bar.orientation = .vertical
+        bar.spacing = 4
+        let shown = Page.allCases.filter { !$0.isHidden }
+        let columns = shown.count <= 8 ? shown.count : (shown.count + 1) / 2
+        let width = ((Theme.inner - CGFloat(columns - 1) * 2) / CGFloat(columns)).rounded(.down)
+        for start in stride(from: 0, to: shown.count, by: columns) {
+            let row = NSStackView()
+            row.spacing = 2
+            for page in shown[start..<min(start + columns, shown.count)] {
+                let button = HoverButton()
+                button.image = NSImage(
+                    systemSymbolName: page.symbol, accessibilityDescription: page.title)
+                button.imagePosition = .imageOnly
+                button.toolTip = page.title
+                button.tag = page.rawValue
+                if page.canHide {
+                    let menu = NSMenu()
+                    let item = NSMenuItem(
+                        title: "Скрыть «\(page.title)»", action: #selector(hideTab(_:)),
+                        keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = page.key
+                    menu.addItem(item)
+                    button.menu = menu
+                }
+                button.target = self
+                button.action = #selector(tabTap(_:))
+                button.translatesAutoresizingMaskIntoConstraints = false
+                button.widthAnchor.constraint(equalToConstant: width).isActive = true
+                button.heightAnchor.constraint(equalToConstant: 26).isActive = true
+                row.addArrangedSubview(button)
+                tabs.append(button)
+            }
+            bar.addArrangedSubview(row)
         }
         return bar
+    }
+
+    @objc private func hideTab(_ item: NSMenuItem) {
+        (item.representedObject as? String).map(Prefs.toggleHidden)
     }
 
     @objc private func tabTap(_ sender: NSButton) {

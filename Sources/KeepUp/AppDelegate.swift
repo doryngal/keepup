@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import UserNotifications
 
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var statusItem: NSStatusItem!
     var floatingPanel: FloatingPanel!
     let state = AppState()
@@ -25,6 +25,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.action = #selector(buttonClicked)
         statusItem.button?.target = self
         statusItem.button?.setAccessibilityLabel("KeepUp")
+        // The button itself ignores drops, its window forwards them to the delegate.
+        statusItem.button?.window?.registerForDraggedTypes(Shelf.dropTypes)
+        statusItem.button?.window?.delegate = self
         floatingPanel = FloatingPanel(state: state, monitor: monitor)
         startMouseTracking()
         UNUserNotificationCenter.current()
@@ -53,6 +56,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
 
         Admin.shared.notify = { [weak self] in self?.state.notify(title: "KeepUp", body: $0) }
+        Shelf.shared.notify = { [weak self] in self?.state.notify(title: "KeepUp", body: $0) }
         RemoteServer.shared.monitor = monitor
         RemoteServer.shared.start()
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
@@ -99,6 +103,17 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         isPinned = false
         cancelTimers()
         floatingPanel.hide()
+    }
+
+    // MARK: - Files dropped on the icon
+
+    @objc func draggingEntered(_: NSDraggingInfo) -> NSDragOperation {
+        floatingPanel.open(.files)
+        if !isShowing { showPanel() }
+        return .copy
+    }
+    @objc func performDragOperation(_ info: NSDraggingInfo) -> Bool {
+        Shelf.shared.accept(info.draggingPasteboard)
     }
 
     // MARK: - Hover detection

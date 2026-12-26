@@ -2,11 +2,18 @@ import AppKit
 import ServiceManagement
 
 enum Page: Int, CaseIterable {
-    case overview, cpu, gpu, memory, disk, network, battery, sensors, bluetooth, clock, phone, settings
+    case overview, files, music, cpu, gpu, memory, disk, network, battery, sensors, bluetooth, clock, phone, settings
+
+    var key: String { String(describing: self) }
+    /// The overview and the settings always stay, there would be no way back otherwise.
+    var canHide: Bool { self != .overview && self != .settings }
+    var isHidden: Bool { Prefs.hidden.contains(key) }
 
     var title: String {
         switch self {
         case .overview: return "Обзор"
+        case .files: return "Файлы"
+        case .music: return "Музыка"
         case .cpu: return "Процессор"
         case .gpu: return "Графика"
         case .memory: return "Память"
@@ -24,6 +31,8 @@ enum Page: Int, CaseIterable {
     var symbol: String {
         switch self {
         case .overview: return "square.grid.2x2.fill"
+        case .files: return "tray.full.fill"
+        case .music: return "music.note"
         case .cpu: return "cpu"
         case .gpu: return "display"
         case .memory: return "memorychip"
@@ -41,6 +50,8 @@ enum Page: Int, CaseIterable {
     func makeView() -> PageView {
         switch self {
         case .overview: fatalError("The overview needs the app state, PanelContentView builds it")
+        case .files: return ShelfPage()
+        case .music: return MusicPage()
         case .cpu: return CPUPage()
         case .gpu: return GPUPage()
         case .memory: return MemoryPage()
@@ -526,43 +537,82 @@ final class SettingsPage: PageView {
     private let wifi = WideButton("") { WiFiAccess.shared.request() }
     private let loginNote = label("", size: 11, color: Theme.orange)
 
+    private let groups: [(title: String, view: PageView)] = [
+        ("Панель", PageView()), ("Строка меню", PageView()), ("Ещё", PageView()),
+    ]
+    private var current = "Панель"
+
     override init() {
         super.init()
-        spacing = 8
-        section("Показывать в строке меню")
         add(
             Chips(
-                MenuItem.allCases.map { ($0.rawValue, $0.title) }, columns: 3,
-                isOn: { Prefs.menu.contains($0) }, toggle: Prefs.toggleMenu))
-        add(
+                groups.map { ($0.title, $0.title) }, columns: 3,
+                isOn: { [weak self] in $0 == self?.current }
+            ) { [weak self] title in
+                self?.current = title
+                self?.showGroup()
+            })
+        for group in groups {
+            group.view.spacing = 8
+            add(group.view)
+        }
+        fillPanel(groups[0].view)
+        fillMenuBar(groups[1].view)
+        fillOther(groups[2].view)
+        showGroup()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func showGroup() {
+        for group in groups { group.view.isHidden = group.title != current }
+    }
+
+    private func fillPanel(_ page: PageView) {
+        page.section("Что показывать")
+        page.add(
             Chips(
-                [("graphs", "Графики рядом с процентами")], columns: 1, isOn: { _ in Prefs.graphs }
-            ) { _ in Prefs.graphs.toggle() })
-        add(
+                Page.allCases.filter(\.canHide).map { ($0.key, $0.title) }
+                    + [("clipboard", "Буфер обмена")], columns: 3,
+                isOn: { !Prefs.hidden.contains($0) }, toggle: Prefs.toggleHidden),
+            label(
+                "Быстрее: правый клик по вкладке сверху.", size: 11, color: Theme.secondary))
+        page.section("Рабочий стол")
+        page.add(
             Chips(
                 [("widget", "Виджет на рабочем столе")], columns: 1, isOn: { _ in Prefs.widget }
             ) { _ in Prefs.widget.toggle() })
-        section("Предупреждать")
-        add(
+    }
+
+    private func fillMenuBar(_ page: PageView) {
+        page.section("Показывать в строке меню")
+        page.add(
+            Chips(
+                MenuItem.allCases.map { ($0.rawValue, $0.title) }, columns: 3,
+                isOn: { Prefs.menu.contains($0) }, toggle: Prefs.toggleMenu),
+            Chips(
+                [("graphs", "Графики рядом с процентами")], columns: 1, isOn: { _ in Prefs.graphs }
+            ) { _ in Prefs.graphs.toggle() })
+    }
+
+    private func fillOther(_ page: PageView) {
+        page.section("Предупреждать")
+        page.add(
             Chips(
                 Alert.allCases.map { ($0.rawValue, $0.title) }, columns: 2,
                 isOn: { Prefs.alerts.contains($0) }, toggle: Prefs.toggleAlert))
-        section("Разрешения")
+        page.section("Разрешения")
         admin.toolTip = "Вентилятор, сон с закрытой крышкой, мощность процессора"
         wifi.toolTip = "macOS даёт имя сети только с доступом к геолокации"
-        add(admin, wifi)
-        section("Программа")
-        add(
+        page.add(admin, wifi)
+        page.section("Программа")
+        page.add(
             Chips(
                 [("login", "Запускать при входе в систему")], columns: 1,
                 isOn: { _ in SMAppService.mainApp.status == .enabled }
             ) { [weak self] _ in self?.toggleLogin() })
         loginNote.isHidden = true
-        add(loginNote)
-
-        add(WideButton("Закрыть KeepUp", color: Theme.red) { NSApp.terminate(nil) })
+        page.add(loginNote, WideButton("Закрыть KeepUp", color: Theme.red) { NSApp.terminate(nil) })
     }
-    required init?(coder: NSCoder) { fatalError() }
 
     override func update(_: Monitor) {
         let access: [Admin.Access: String] = [

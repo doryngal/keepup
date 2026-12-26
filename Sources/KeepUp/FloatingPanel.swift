@@ -64,6 +64,8 @@ class FloatingPanel: NSPanel {
 
     func cursorEntered() { hoverArea = frame }
 
+    func open(_ page: Page) { content.open(page) }
+
     func show(below button: NSRect, on screen: NSRect) {
         anchor = (button, screen)
         monitor.page = content.page

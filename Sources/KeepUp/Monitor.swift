@@ -143,6 +143,7 @@ final class Monitor: ObservableObject {
                 visiblePage = page
             }
             Admin.shared.wantsPower = page == .sensors
+            Music.shared.isActive = page != nil && !Page.music.isHidden
             if page != nil { refreshDetails() }
         }
     }
@@ -535,7 +536,7 @@ final class Monitor: ObservableObject {
                 $0.bluetooth = devices.connected
                 $0.bluetoothPaired = devices.paired
             }
-        case .overview, .gpu, .sensors, .clock, .phone, .settings:
+        case .overview, .files, .music, .gpu, .sensors, .clock, .phone, .settings:
             return nil
         }
     }
