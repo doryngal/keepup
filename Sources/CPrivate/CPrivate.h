@@ -53,3 +53,33 @@ typedef struct IONVMeSMARTInterface {
 + (void)dismissSystemModalTouchBar:(NSTouchBar *)bar;
 @end
 #endif
+
+// One finger on a trackpad, as MultitouchSupport reports it. Positions go from 0 to 1, the
+// origin is the lower left corner.
+struct MTTouch {
+    int32_t frame;
+    double time;
+    int32_t identifier;
+    int32_t state;  // 3 and 4 while the finger is on the surface
+    int32_t finger;
+    int32_t hand;
+    float x, y;
+    float velocityX, velocityY;
+    float size;
+    int32_t pressure;
+    float angle, majorAxis, minorAxis;
+    float absolute[4];
+    int32_t reserved[2];
+    float density;
+};
+typedef int (*MTFrameCallback)(void *device, const struct MTTouch *touches, int32_t count, double time, int32_t frame);
+
+#ifdef __OBJC__
+// KeyboardBrightnessClient of CoreBrightness.
+@protocol KeyboardLightClient
+- (NSArray<NSNumber *> *)copyKeyboardBacklightIDs;
+- (BOOL)isKeyboardBuiltIn:(unsigned long long)keyboard;
+- (float)brightnessForKeyboard:(unsigned long long)keyboard;
+- (BOOL)setBrightness:(float)value forKeyboard:(unsigned long long)keyboard;
+@end
+#endif

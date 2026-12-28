@@ -61,6 +61,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         RemoteServer.shared.monitor = monitor
         RemoteServer.shared.start()
         limits.start()
+        Trackpad.shared.toggleAwake = { [state] in
+            state.toggleSleep()
+            return state.isSleepPrevented
+        }
+        Trackpad.shared.openPanel = { [weak self] in self?.buttonClicked() }
+        Trackpad.shared.start()
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .map { _ in }.prepend(()).receive(on: RunLoop.main)
             .sink { [weak self] in self?.updateWidget() }

@@ -32,7 +32,11 @@ final class Music: ObservableObject {
     var isActive = false {
         didSet {
             guard isActive != oldValue else { return }
-            isActive ? start() : stop()
+            if !isActive {
+                stop()
+            } else if task == nil {
+                start()
+            }
         }
     }
 
@@ -106,6 +110,15 @@ final class Music: ObservableObject {
     }
 
     private func send(_ command: String) {
+        // Without the panel the bridge starts just for this command.
+        if task == nil {
+            start()
+            let new = task
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, !isActive, task === new else { return }
+                stop()
+            }
+        }
         let bytes = Array((command + "\n").utf8)
         if let input { _ = write(input.fileDescriptor, bytes, bytes.count) }
     }

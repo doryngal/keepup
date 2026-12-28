@@ -77,6 +77,28 @@ enum Prefs {
         set { store.set(newValue, forKey: "remoteKey") }
     }
 
+    static var trackpad: Bool {
+        get { store.bool(forKey: "trackpad") }
+        set { store.set(newValue, forKey: "trackpad") }
+    }
+
+    private static let defaultGestures = [
+        "left": "brightness", "right": "volume", "top": "tracks", "three": "playPause",
+        "four": "lock", "topLeft": "missionControl", "topRight": "mute",
+        "bottomLeft": "showDesktop", "bottomRight": "screenshot",
+    ]
+    private static var gestures: [String: String] {
+        store.dictionary(forKey: "gestures") as? [String: String] ?? [:]
+    }
+    /// Raw value of `SlideControl` for an `Edge`, of `TapAction` for a `Tap`, nil when off.
+    static func gesture(_ key: String) -> String? {
+        let value = gestures[key] ?? defaultGestures[key]
+        return value == "" ? nil : value
+    }
+    static func setGesture(_ key: String, _ value: String) {
+        store.set(gestures.merging([key: value]) { $1 }, forKey: "gestures")
+    }
+
     static var graphs: Bool {
         get { store.bool(forKey: "graphs") }
         set { store.set(newValue, forKey: "graphs") }

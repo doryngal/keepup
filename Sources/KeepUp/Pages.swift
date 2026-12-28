@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 
 enum Page: Int, CaseIterable {
-    case overview, files, music, cpu, gpu, memory, disk, network, battery, sensors, bluetooth,
+    case overview, files, music, trackpad, cpu, gpu, memory, disk, network, battery, sensors, bluetooth,
         clock, phone, settings
 
     var key: String { String(describing: self) }
@@ -15,6 +15,7 @@ enum Page: Int, CaseIterable {
         case .overview: return "Обзор"
         case .files: return "Файлы"
         case .music: return "Музыка"
+        case .trackpad: return "Тачпад"
         case .cpu: return "Процессор"
         case .gpu: return "Графика"
         case .memory: return "Память"
@@ -34,6 +35,7 @@ enum Page: Int, CaseIterable {
         case .overview: return "square.grid.2x2.fill"
         case .files: return "tray.full.fill"
         case .music: return "music.note"
+        case .trackpad: return "hand.point.up.left.fill"
         case .cpu: return "cpu"
         case .gpu: return "display"
         case .memory: return "memorychip"
@@ -53,6 +55,7 @@ enum Page: Int, CaseIterable {
         case .overview: fatalError("The overview needs the app state, PanelContentView builds it")
         case .files: return ShelfPage()
         case .music: return MusicPage()
+        case .trackpad: return TrackpadPage()
         case .cpu: return CPUPage()
         case .gpu: return GPUPage()
         case .memory: return MemoryPage()
