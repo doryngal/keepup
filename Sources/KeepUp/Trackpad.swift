@@ -34,6 +34,10 @@ enum SlideControl: String, CaseIterable {
         }
     }
 
+    /// Share of the scale covered by a slide along the whole edge. Volume is finer, so that one
+    /// slide never goes from quiet to the maximum.
+    var gain: Float { self == .volume ? 0.45 : 1.18 }
+
     func set(_ value: Float) {
         switch self {
         case .brightness: ScreenLight.set(value)
@@ -188,7 +192,8 @@ final class Trackpad {
 
     // MARK: - Trackpad threads
 
-    private func receive(_ fingers: [Finger], from device: UnsafeMutableRawPointer, at time: Double) {
+    private func receive(_ fingers: [Finger], from device: UnsafeMutableRawPointer, at time: Double)
+    {
         lock.lock()
         defer { lock.unlock() }
         if isViewed, fingers.isEmpty || time - lastViewed > 0.03 {
@@ -260,7 +265,7 @@ final class Trackpad {
             if control == .tracks {
                 switchTrack(step)
             } else if let old = level {
-                let new = max(0, min(1, old + Float(step / 0.85)))
+                let new = max(0, min(1, old + Float(step) * control.gain))
                 level = new
                 guard new != old else { return }
                 control.set(new)
@@ -338,7 +343,8 @@ final class Trackpad {
             hud.show("speaker.fill", "Здесь не регулируется")
             return
         }
-        hud.show(on ? "speaker.wave.2.fill" : "speaker.slash.fill", on ? "Звук включён" : "Без звука")
+        hud.show(
+            on ? "speaker.wave.2.fill" : "speaker.slash.fill", on ? "Звук включён" : "Без звука")
     }
 
     /// Few microphones can be muted, but every one with a volume can be turned down to zero.
