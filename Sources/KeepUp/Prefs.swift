@@ -53,7 +53,9 @@ enum Prefs {
 
     /// Pages removed from the panel, by `Page.key`, and `clipboard`.
     static var hidden: Set<String> { saved("hidden", []) }
-    static func toggleHidden(_ key: String) { store.set(toggled(key, in: hidden), forKey: "hidden") }
+    static func toggleHidden(_ key: String) {
+        store.set(toggled(key, in: hidden), forKey: "hidden")
+    }
 
     /// Bookmarks of the files on the shelf.
     static var shelf: [Data] {
@@ -82,9 +84,10 @@ enum Prefs {
         set { store.set(newValue, forKey: "trackpad") }
     }
 
+    /// Taps with three and four fingers are off: a hesitant swipe between spaces looks the same.
     private static let defaultGestures = [
-        "left": "brightness", "right": "volume", "top": "tracks", "three": "playPause",
-        "four": "lock", "topLeft": "missionControl", "topRight": "mute",
+        "left": "brightness", "right": "volume", "top": "tracks",
+        "topLeft": "missionControl", "topRight": "mute",
         "bottomLeft": "showDesktop", "bottomRight": "screenshot",
     ]
     private static var gestures: [String: String] {
