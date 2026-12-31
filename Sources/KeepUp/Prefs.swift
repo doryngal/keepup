@@ -106,4 +106,11 @@ enum Prefs {
         get { store.bool(forKey: "graphs") }
         set { store.set(newValue, forKey: "graphs") }
     }
+
+    /// SSH address for the "Комп в кабинете" page, e.g. "render-pc" (an alias from
+    /// `~/.ssh/config`) or "user@host". Empty means the page is unconfigured.
+    static var remotePCHost: String {
+        get { store.string(forKey: "remotePCHost") ?? "" }
+        set { store.set(newValue, forKey: "remotePCHost") }
+    }
 }

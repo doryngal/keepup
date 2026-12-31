@@ -2,8 +2,9 @@ import AppKit
 import ServiceManagement
 
 enum Page: Int, CaseIterable {
-    case overview, files, music, trackpad, cpu, gpu, memory, disk, network, battery, sensors, bluetooth,
-        clock, phone, settings
+    case overview, files, music, trackpad, cpu, gpu, memory, disk, network, battery, sensors,
+        bluetooth,
+        clock, phone, cabinet, settings
 
     var key: String { String(describing: self) }
     /// The overview and the settings always stay, there would be no way back otherwise.
@@ -26,6 +27,7 @@ enum Page: Int, CaseIterable {
         case .bluetooth: return "Bluetooth"
         case .clock: return "Часы"
         case .phone: return "С телефона"
+        case .cabinet: return "Комп в кабинете"
         case .settings: return "Настройки"
         }
     }
@@ -46,6 +48,7 @@ enum Page: Int, CaseIterable {
         case .bluetooth: return "headphones"
         case .clock: return "clock"
         case .phone: return "iphone"
+        case .cabinet: return "desktopcomputer"
         case .settings: return "gearshape.fill"
         }
     }
@@ -66,6 +69,7 @@ enum Page: Int, CaseIterable {
         case .bluetooth: return BluetoothPage()
         case .clock: return ClockPage()
         case .phone: return PhonePage()
+        case .cabinet: return RemotePCPage()
         case .settings: return SettingsPage()
         }
     }
@@ -538,6 +542,76 @@ final class PhonePage: PageView {
         copy.isHidden = link == nil
         address.stringValue =
             link ?? server.problem ?? (Prefs.remoteKey == nil ? "Выключено" : "Нет сети Wi-Fi")
+    }
+}
+
+final class RemotePCPage: PageView {
+    private let status = label("Подключаюсь…", size: 13, color: Theme.secondary)
+    private let table = Table()
+    private let hostField: NSTextField = {
+        let f = NSTextField()
+        f.placeholderString = "render-pc или user@host"
+        f.font = .systemFont(ofSize: 13)
+        f.textColor = .white
+        f.drawsBackground = true
+        f.backgroundColor = Theme.faint
+        f.isBordered = false
+        f.focusRingType = .none
+        f.wantsLayer = true
+        f.layer?.cornerRadius = 9
+        f.translatesAutoresizingMaskIntoConstraints = false
+        f.widthAnchor.constraint(equalToConstant: Theme.inner).isActive = true
+        f.heightAnchor.constraint(equalToConstant: 30).isActive = true
+        return f
+    }()
+    private lazy var save = WideButton("Сохранить адрес") { [weak self] in
+        guard let field = self?.hostField else { return }
+        Prefs.remotePCHost = field.stringValue
+        RemotePC.shared.stop()
+        RemotePC.shared.start()
+    }
+
+    override init() {
+        super.init()
+        hostField.stringValue = Prefs.remotePCHost
+        add(status, table)
+        section("Подключение")
+        add(
+            hostField, save,
+            label(
+                "Комп должен быть включён и в той же сети Tailscale, с установленным OpenSSH.",
+                size: 11, color: Theme.secondary))
+        RemotePC.shared.onUpdate = { [weak self] in self?.refresh() }
+        RemotePC.shared.start()
+        refresh()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit { RemotePC.shared.stop() }
+
+    override func update(_: Monitor) {}
+
+    private func refresh() {
+        guard let s = RemotePC.shared.last else { return }
+        if let error = s.error {
+            status.stringValue = error
+            status.textColor = Theme.orange
+            table.rows = []
+            return
+        }
+        status.stringValue = "Ответил за \(s.pingMS) мс"
+        status.textColor = Theme.secondary
+        var rows = [
+            Row("Процессор", Format.percent(Double(s.cpu) / 100), Theme.blue),
+            Row("Ядер", "\(s.cores)"),
+            Row(
+                "Память", "\(s.ramTotalMB - s.ramFreeMB) из \(s.ramTotalMB) МБ",
+                s.ramFreeMB < s.ramTotalMB / 10 ? Theme.red : Theme.green),
+            Row(
+                "Диск C:", "свободно \(Int(s.diskFreeGB)) из \(Int(s.diskTotalGB)) ГБ",
+                Theme.teal),
+        ]
+        if let minutes = s.bootedMinutesAgo { rows.append(Row("Включён", Format.minutes(minutes))) }
+        table.rows = rows
     }
 }
 

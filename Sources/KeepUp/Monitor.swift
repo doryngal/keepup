@@ -429,7 +429,8 @@ final class Monitor: ObservableObject {
             if battery.designCapacity > 0 {
                 battery.health = min(
                     100,
-                    Int((100 * Double(battery.capacity) / Double(battery.designCapacity)).rounded()))
+                    Int((100 * Double(battery.capacity) / Double(battery.designCapacity)).rounded())
+                )
             }
             battery.temperature =
                 int("Temperature").map { Double($0) / 100 } ?? smc.value("TB1T") ?? 0
@@ -536,7 +537,8 @@ final class Monitor: ObservableObject {
                 $0.bluetooth = devices.connected
                 $0.bluetoothPaired = devices.paired
             }
-        case .overview, .files, .music, .trackpad, .gpu, .sensors, .clock, .phone, .settings:
+        case .overview, .files, .music, .trackpad, .gpu, .sensors, .clock, .phone, .cabinet,
+            .settings:
             return nil
         }
     }
